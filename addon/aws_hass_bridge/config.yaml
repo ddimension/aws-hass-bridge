@@ -3,7 +3,7 @@ version: "0.3.0.0.11.1" # <bridge>.<integration>; checked by `make addon` and th
 # Prebuilt images (release workflow). `make addon` removes this line for local builds.
 image: "ghcr.io/ddimension/{arch}-aws-hass-bridge"
 slug: aws_hass_bridge
-description: "Alexa Smart Home for Home Assistant through your own AWS skill"
+description: "Alexa Smart Home via your own skill: no inbound access, no Nabu Casa, setup wizard"
 url: https://github.com/ddimension/aws-hass-bridge
 arch:
   - amd64

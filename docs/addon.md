@@ -42,7 +42,7 @@ and open http://127.0.0.1:8099/ (a non-local peer gets 403). Source: `crates/bri
 
 [![Add repository](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fddimension%2Faws-hass-bridge)
 
-Or: Settings → Add-ons (Apps) → store → ⋮ → Repositories → add `https://github.com/ddimension/aws-hass-bridge`, then install
+Or: Settings → Apps → App store → ⋮ → Repositories → add `https://github.com/ddimension/aws-hass-bridge`, then install
 "AWS Hass Bridge". The Supervisor pulls the prebuilt image `ghcr.io/ddimension/{arch}-aws-hass-bridge` (amd64, aarch64).
 A local add-on (`local_aws_hass_bridge`, below) and the repository add-on have different slugs and config folders: run
 only one of them (same IoT thing).
