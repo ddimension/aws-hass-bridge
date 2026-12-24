@@ -209,8 +209,9 @@ pub fn receive_only(sdp: &str) -> String {
 }
 
 /// The offer with the payload types of `codec` (case-insensitive rtpmap name) moved to the front of
-/// the `m=audio` format list, order otherwise kept. Unchanged if the codec is not offered.
-pub fn prefer_audio_codec(sdp: &str, codec: &str) -> String {
+/// the `m=audio` format list, order otherwise kept; `exclusive`: the other audio payload types and
+/// their `a=rtpmap`/`a=fmtp`/`a=rtcp-fb` lines are removed. Unchanged if the codec is not offered.
+pub fn prefer_audio_codec(sdp: &str, codec: &str, exclusive: bool) -> String {
     let lines: Vec<&str> = sdp.split_inclusive('\n').collect();
     let text = |l: &str| l.trim_end_matches(['\r', '\n']).to_string();
     let mut out = String::with_capacity(sdp.len());
@@ -234,17 +235,31 @@ pub fn prefer_audio_codec(sdp: &str, codec: &str) -> String {
             })
             .collect();
         let parts: Vec<&str> = t.split(' ').collect();
-        if parts.len() > 3 && !wanted.is_empty() {
+        let listed = parts.iter().skip(3).any(|f| wanted.iter().any(|w| w == f));
+        if parts.len() > 3 && listed {
             let (head, fmts) = parts.split_at(3);
             let mut order: Vec<&str> = fmts.iter().copied().filter(|f| wanted.iter().any(|w| w == f)).collect();
-            order.extend(fmts.iter().copied().filter(|f| !wanted.iter().any(|w| w == f)));
+            if !exclusive {
+                order.extend(fmts.iter().copied().filter(|f| !wanted.iter().any(|w| w == f)));
+            }
             out.push_str(&[head.join(" "), order.join(" ")].join(" "));
             out.push_str(&line[t.len()..]);
+            for l in &lines[i + 1..end] {
+                let t = text(l);
+                let pt = ["a=rtpmap:", "a=fmtp:", "a=rtcp-fb:"]
+                    .iter()
+                    .find_map(|p| t.strip_prefix(p))
+                    .and_then(|r| r.split(' ').next());
+                let dropped = exclusive && pt.is_some_and(|pt| pt != "*" && !wanted.iter().any(|w| w == pt));
+                if !dropped {
+                    out.push_str(l);
+                }
+            }
         } else {
             out.push_str(line);
-        }
-        for l in &lines[i + 1..end] {
-            out.push_str(l);
+            for l in &lines[i + 1..end] {
+                out.push_str(l);
+            }
         }
         i = end;
     }
@@ -555,10 +570,11 @@ pub async fn handle_directive(
             old.extend(sessions.take(session)); // Alexa reuses a session id: end the previous one first
             end_old(cam, whep, ha, old).await;
             info!(camera = %cam.id, offer_len = offer.len(), "camera offer");
-            // Alexa offers sendrecv; go2rtc then keeps the offer's codec order (Opus first) and sends
-            // no audio when its track is PCMU. Without talkback the media server only has to send.
+            // Alexa offers sendrecv; go2rtc answers that in the offer's codec order and may then send
+            // nothing (it has no backchannel). Without talkback the media server only has to send.
             let offer = match cam.audio_codec.as_deref() {
-                Some(codec) => prefer_audio_codec(offer, codec),
+                // receive only: the server must pick this codec, so it is the only one offered
+                Some(codec) => prefer_audio_codec(offer, codec, !cam.two_way_audio),
                 None => offer.to_string(),
             };
             let offer = if cam.two_way_audio {
@@ -952,13 +968,28 @@ two_way_audio = true
     fn prefer_audio_codec_moves_payloads_to_front() {
         let sdp = "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111 0 8\r\na=rtpmap:111 opus/48000/2\r\n\
                    a=rtpmap:0 PCMU/8000\r\na=rtpmap:8 PCMA/8000\r\nm=video 9 UDP/TLS/RTP/SAVPF 96 0\r\na=rtpmap:96 H264/90000\r\n";
-        let out = prefer_audio_codec(sdp, "pcmu");
+        let out = prefer_audio_codec(sdp, "pcmu", false);
         assert!(out.contains("m=audio 9 UDP/TLS/RTP/SAVPF 0 111 8\r\n"), "{out}");
         assert!(out.contains("m=video 9 UDP/TLS/RTP/SAVPF 96 0\r\n"), "{out}");
         assert_eq!(out.len(), sdp.len());
-        assert_eq!(prefer_audio_codec(sdp, "G722"), sdp);
-        assert_eq!(prefer_audio_codec(sdp, "opus"), sdp);
-        assert_eq!(prefer_audio_codec("m=audio 9 X 111 0\na=rtpmap:0 PCMU/8000", "PCMU"), "m=audio 9 X 0 111\na=rtpmap:0 PCMU/8000");
+        assert_eq!(prefer_audio_codec(sdp, "G722", false), sdp);
+        assert_eq!(prefer_audio_codec(sdp, "opus", false), sdp);
+        assert_eq!(prefer_audio_codec("m=audio 9 X 111 0\na=rtpmap:0 PCMU/8000", "PCMU", false), "m=audio 9 X 0 111\na=rtpmap:0 PCMU/8000");
+    }
+
+    #[test]
+    fn prefer_audio_codec_exclusive_drops_other_audio_payloads() {
+        let sdp = "m=audio 9 P 111 0 8\r\na=mid:0\r\na=rtpmap:111 opus/48000/2\r\na=fmtp:111 minptime=10\r\n\
+                   a=rtcp-fb:111 transport-cc\r\na=rtcp-fb:* nack\r\na=rtpmap:0 PCMU/8000\r\na=rtpmap:8 PCMA/8000\r\nm=video 9 P 96\r\na=rtpmap:96 H264/90000\r\n";
+        assert_eq!(
+            prefer_audio_codec(sdp, "opus", true),
+            "m=audio 9 P 111\r\na=mid:0\r\na=rtpmap:111 opus/48000/2\r\na=fmtp:111 minptime=10\r\n\
+             a=rtcp-fb:111 transport-cc\r\na=rtcp-fb:* nack\r\nm=video 9 P 96\r\na=rtpmap:96 H264/90000\r\n"
+        );
+        assert_eq!(prefer_audio_codec(sdp, "G722", true), sdp);
+        // rtpmap present but the payload type is not in the m= line: unchanged, never an empty list
+        let odd = "m=audio 9 P 111\r\na=rtpmap:0 PCMU/8000\r\n";
+        assert_eq!(prefer_audio_codec(odd, "PCMU", true), odd);
     }
 
     #[test]

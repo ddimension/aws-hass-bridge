@@ -49,7 +49,7 @@ labels = ["Alexa Bob"]
 # callers = ["alice"]              # optional, default: all callers
 # ice_hosts = ["192.168.2.8"]      # optional: IPv4 host candidates to keep (default: all except loopback/link-local)
 # two_way_audio = false            # optional: talkback; offer stays sendrecv
-# audio_codec = "PCMU"             # optional: stream's audio codec, put first in the offer
+# audio_codec = "opus"             # optional: audio codec the server must send (Alexa app: opus)
 # ha_entity = "camera.gardencam_main"  # optional: HA camera entity; the video joins the Alexa device of its HA device
 # Source "ha" instead of `whep`: leave out whep/whep_auth and set ha_entity. The offer goes through HA's camera
 # entity (HA's go2rtc integration, built in or external via `go2rtc: url:`); needs ha.api = "websocket" and the
