@@ -27,7 +27,7 @@ if ha apps list >/dev/null 2>&1; then cmd=apps; else cmd=addons; fi
 ha store reload
 installed=$(ha "$cmd" info "$slug" --raw-json 2>/dev/null | jq -r 'if .data.installed == true or (.data.installed == null and .data.state != null and .data.state != "unknown") then .data.version // empty else empty end' 2>/dev/null || true)
 if [ -n "$installed" ]; then
-  # a new version (make addon bumps it) needs `update`; the same version needs `rebuild`
+  # a new version (bumped in config.yaml) needs `update`; the same version needs `rebuild`
   echo "updating $slug (installed: $installed)"
   ha "$cmd" update "$slug" || ha "$cmd" rebuild "$slug"
 else

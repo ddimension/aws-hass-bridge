@@ -18,7 +18,7 @@ the YAML `alexa:` block; entities, names and categories are managed with HA labe
 ## Documentation
 - [Setup, end to end](docs/setup.md) · [Roadmap](docs/roadmap.md) · Privacy policy template ([en](docs/privacy-policy.en.md), [de](docs/privacy-policy.de.md))
 - [Architecture](docs/architecture.md)
-- [Home Assistant add-on](docs/addon.md)
+- [Home Assistant add-on](docs/addon.md): add the repository `https://github.com/ddimension/aws-hass-bridge` in the add-on store
 - [AWS provisioning without OpenTofu (`aws-setup`)](docs/aws-setup.md) · [Alexa skill setup (`skill`)](docs/skill-setup.md)
 - [Bridge: CLI, configuration, HA permissions](docs/bridge.md)
 - [Lambda: behaviour, configuration, DynamoDB items](docs/lambda.md)
@@ -37,7 +37,7 @@ See [docs/development.md](docs/development.md) for building into an external dir
 ## Layout
 - `crates/protocol`: shared wire protocol (`ahb-protocol`)
 - `crates/bridge`: bridge binary `aws-hass-bridge`
-- `addon/`: Home Assistant add-on (assembled by `make addon`)
+- `addon/`, `repository.yaml`: Home Assistant add-on repository (images built by `.github/workflows/release.yml`)
 - `ha-integration/`: optional HA custom integration `aws_hass_bridge` (HACS-ready)
 - `crates/lambda`: Lambda binary `bootstrap`
 - `docs/`: architecture, bridge, lambda, protocol, development

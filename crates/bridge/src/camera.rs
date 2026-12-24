@@ -224,7 +224,9 @@ pub fn prefer_audio_codec(sdp: &str, codec: &str, exclusive: bool) -> String {
             i += 1;
             continue;
         }
-        let end = (i + 1..lines.len()).find(|&j| lines[j].starts_with("m=")).unwrap_or(lines.len());
+        let end = (i + 1..lines.len())
+            .find(|&j| lines[j].starts_with("m="))
+            .unwrap_or(lines.len());
         let wanted: Vec<String> = lines[i + 1..end]
             .iter()
             .filter_map(|l| {
@@ -238,9 +240,17 @@ pub fn prefer_audio_codec(sdp: &str, codec: &str, exclusive: bool) -> String {
         let listed = parts.iter().skip(3).any(|f| wanted.iter().any(|w| w == f));
         if parts.len() > 3 && listed {
             let (head, fmts) = parts.split_at(3);
-            let mut order: Vec<&str> = fmts.iter().copied().filter(|f| wanted.iter().any(|w| w == f)).collect();
+            let mut order: Vec<&str> = fmts
+                .iter()
+                .copied()
+                .filter(|f| wanted.iter().any(|w| w == f))
+                .collect();
             if !exclusive {
-                order.extend(fmts.iter().copied().filter(|f| !wanted.iter().any(|w| w == f)));
+                order.extend(
+                    fmts.iter()
+                        .copied()
+                        .filter(|f| !wanted.iter().any(|w| w == f)),
+                );
             }
             out.push_str(&[head.join(" "), order.join(" ")].join(" "));
             out.push_str(&line[t.len()..]);
@@ -250,7 +260,8 @@ pub fn prefer_audio_codec(sdp: &str, codec: &str, exclusive: bool) -> String {
                     .iter()
                     .find_map(|p| t.strip_prefix(p))
                     .and_then(|r| r.split(' ').next());
-                let dropped = exclusive && pt.is_some_and(|pt| pt != "*" && !wanted.iter().any(|w| w == pt));
+                let dropped =
+                    exclusive && pt.is_some_and(|pt| pt != "*" && !wanted.iter().any(|w| w == pt));
                 if !dropped {
                     out.push_str(l);
                 }
@@ -969,12 +980,21 @@ two_way_audio = true
         let sdp = "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111 0 8\r\na=rtpmap:111 opus/48000/2\r\n\
                    a=rtpmap:0 PCMU/8000\r\na=rtpmap:8 PCMA/8000\r\nm=video 9 UDP/TLS/RTP/SAVPF 96 0\r\na=rtpmap:96 H264/90000\r\n";
         let out = prefer_audio_codec(sdp, "pcmu", false);
-        assert!(out.contains("m=audio 9 UDP/TLS/RTP/SAVPF 0 111 8\r\n"), "{out}");
-        assert!(out.contains("m=video 9 UDP/TLS/RTP/SAVPF 96 0\r\n"), "{out}");
+        assert!(
+            out.contains("m=audio 9 UDP/TLS/RTP/SAVPF 0 111 8\r\n"),
+            "{out}"
+        );
+        assert!(
+            out.contains("m=video 9 UDP/TLS/RTP/SAVPF 96 0\r\n"),
+            "{out}"
+        );
         assert_eq!(out.len(), sdp.len());
         assert_eq!(prefer_audio_codec(sdp, "G722", false), sdp);
         assert_eq!(prefer_audio_codec(sdp, "opus", false), sdp);
-        assert_eq!(prefer_audio_codec("m=audio 9 X 111 0\na=rtpmap:0 PCMU/8000", "PCMU", false), "m=audio 9 X 0 111\na=rtpmap:0 PCMU/8000");
+        assert_eq!(
+            prefer_audio_codec("m=audio 9 X 111 0\na=rtpmap:0 PCMU/8000", "PCMU", false),
+            "m=audio 9 X 0 111\na=rtpmap:0 PCMU/8000"
+        );
     }
 
     #[test]
@@ -1002,8 +1022,14 @@ two_way_audio = true
             "v=0\r\na=sendrecv\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111 0\r\na=recvonly\r\n\
              m=video 9 UDP/TLS/RTP/SAVPF 96\r\na=recvonly\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=sendrecv\r\n"
         );
-        assert_eq!(receive_only("m=audio 9 X 0\na=sendrecv\na=recvonly\n"), "m=audio 9 X 0\na=recvonly\na=recvonly\n");
-        assert_eq!(receive_only("m=audio 9 X 0\na=sendrecv"), "m=audio 9 X 0\na=recvonly");
+        assert_eq!(
+            receive_only("m=audio 9 X 0\na=sendrecv\na=recvonly\n"),
+            "m=audio 9 X 0\na=recvonly\na=recvonly\n"
+        );
+        assert_eq!(
+            receive_only("m=audio 9 X 0\na=sendrecv"),
+            "m=audio 9 X 0\na=recvonly"
+        );
     }
 
     #[test]

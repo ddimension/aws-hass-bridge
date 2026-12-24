@@ -55,6 +55,11 @@ image:
 # Home Assistant add-on folder (see docs/addon.md). The version is <bridge>.<integration> (numeric segments).
 INTEGRATION_VERSION := $(shell sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' ha-integration/custom_components/aws_hass_bridge/manifest.json | head -1)
 ADDON_DIR := $(DIST)/addon/aws_hass_bridge
+ADDON_VERSION := $(VERSION).$(INTEGRATION_VERSION)
+
+.PHONY: addon-version
+addon-version:
+	@echo $(ADDON_VERSION)
 
 addon: bridge lambda
 	rm -rf $(ADDON_DIR)
@@ -65,4 +70,9 @@ addon: bridge lambda
 	cp $(DIST)/lambda.zip $(ADDON_DIR)/lambda.zip
 	cp -r ha-integration/custom_components/aws_hass_bridge $(ADDON_DIR)/integration/
 	find $(ADDON_DIR)/integration -name __pycache__ -type d -prune -exec rm -rf {} +
-	sed -i 's/^version: .*/version: "$(VERSION).$(INTEGRATION_VERSION)"/' $(ADDON_DIR)/config.yaml
+	@grep -q '^version: "$(ADDON_VERSION)"' addon/aws_hass_bridge/config.yaml || \
+	  { echo "addon/aws_hass_bridge/config.yaml: version must be \"$(ADDON_VERSION)\" (<bridge>.<integration>)"; exit 1; }
+	@grep -q '^## $(ADDON_VERSION)$$' addon/aws_hass_bridge/CHANGELOG.md || \
+	  { echo "addon/aws_hass_bridge/CHANGELOG.md: section '## $(ADDON_VERSION)' missing"; exit 1; }
+	@# local build: the Supervisor builds the image itself instead of pulling the release image
+	sed -i '/^image:/d; /^# Prebuilt images/d' $(ADDON_DIR)/config.yaml

@@ -1,5 +1,7 @@
 name: "AWS Hass Bridge"
-version: "0.0.0" # placeholder, replaced by `make addon`
+version: "0.3.0.0.11.1" # <bridge>.<integration>; checked by `make addon` and the release workflow
+# Prebuilt images (release workflow). `make addon` removes this line for local builds.
+image: "ghcr.io/ddimension/{arch}-aws-hass-bridge"
 slug: aws_hass_bridge
 description: "Alexa Smart Home for Home Assistant through your own AWS skill"
 url: https://github.com/ddimension/aws-hass-bridge

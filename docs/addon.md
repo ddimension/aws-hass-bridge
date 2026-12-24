@@ -38,6 +38,26 @@ Only the Supervisor's ingress proxy (172.30.32.2) and 127.0.0.1 may connect. Eve
 Try it without Home Assistant: `aws-hass-bridge setup-ui --conf-dir ./conf --listen 127.0.0.1:8099 --lambda-zip dist/lambda.zip`
 and open http://127.0.0.1:8099/ (a non-local peer gets 403). Source: `crates/bridge/src/setup_ui/`.
 
+## Install from the repository
+
+[![Add repository](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fddimension%2Faws-hass-bridge)
+
+Or: Settings → Add-ons (Apps) → store → ⋮ → Repositories → add `https://github.com/ddimension/aws-hass-bridge`, then install
+"AWS Hass Bridge". The Supervisor pulls the prebuilt image `ghcr.io/ddimension/{arch}-aws-hass-bridge` (amd64, aarch64).
+A local add-on (`local_aws_hass_bridge`, below) and the repository add-on have different slugs and config folders: run
+only one of them (same IoT thing).
+
+## Releases
+
+`addon/aws_hass_bridge/config.yaml` carries the add-on version (`<bridge>.<integration>`) and the `image:` line;
+`make addon` fails if the version does not match `Cargo.toml` + the integration manifest or `CHANGELOG.md` has no
+section for it, and removes `image:` for the local build. To release: bump versions, add the changelog section,
+commit, push the tag `v<bridge version>` (e.g. `v0.3.0`). The workflow `.github/workflows/release.yml` lints and
+tests, builds both architectures, pushes the images (`<version>` and `latest`) and creates a GitHub release with the
+binaries and `lambda.zip`. `workflow_dispatch` only builds (never publishes). The store reads `config.yaml` from `main`, so push the commit
+and the tag together (`git push origin main v<version>`); until the images exist, an update shown in the store fails. A new ghcr package is private: set it
+to public once in the package settings on GitHub.
+
 ## Install as local add-on
 
 Prerequisite: the AWS side exists (see `setup.md`), and the SSH add-on gives you a shell on the host.
