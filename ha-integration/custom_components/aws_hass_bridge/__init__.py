@@ -90,6 +90,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: BridgeConfigEntry) -> bo
 
 async def async_unload_entry(hass: HomeAssistant, entry: BridgeConfigEntry) -> bool:
     """Listeners are removed through `async_on_unload`; the WS commands answer `not_loaded`."""
+    from . import websocket  # noqa: PLC0415
+
+    websocket.close_camera_sessions(hass)
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
         hass.data.get(DOMAIN, {}).pop("accounts", None)  # `account`/`callers` answer not_loaded

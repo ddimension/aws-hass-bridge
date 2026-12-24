@@ -39,7 +39,7 @@ schema:
   cameras:
     - id: str
       name: str
-      whep: password
+      whep: password?
       whep_auth: password?
       description: str?
       ha_entity: str?

@@ -16,4 +16,4 @@ configuration:
     description: Verbosity of the bridge log.
   cameras:
     name: Cameras
-    description: Cameras exposed to Alexa via WebRTC (WHEP). The WHEP URL is a secret. ice_hosts is a comma separated list of IPv4 addresses.
+    description: Cameras exposed to Alexa via WebRTC. Either a WHEP URL (secret) or, without it, the HA camera entity (ha_entity, uses the go2rtc of Home Assistant). Also merged into an own config.toml. ice_hosts is a comma separated list of IPv4 addresses.

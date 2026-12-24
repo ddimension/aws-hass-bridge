@@ -1,8 +1,11 @@
-//! Cameras exposed by the bridge itself: Alexa WebRTC signalling via WHEP. HA is not involved.
+//! Cameras exposed by the bridge itself: Alexa WebRTC signalling via WHEP, or through HA's camera
+//! entity (`aws_hass_bridge/camera_offer`, source "ha": HA's built-in or external go2rtc).
 
-use crate::config::{CameraConfig, Config};
+use crate::config::{CameraConfig, CameraSource, Config};
 use crate::exposure::{Exposure, Registry};
+use crate::ha_api::HaApi;
 use crate::ha_http::message_id;
+use crate::ha_ws::{CMD_CAMERA_CLOSE, CMD_CAMERA_OFFER};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
@@ -16,6 +19,13 @@ pub const PREFIX: &str = "camera#";
 pub const RTC: &str = "Alexa.RTCSessionController";
 const WHEP_TIMEOUT: Duration = Duration::from_secs(4);
 const DELETE_TIMEOUT: Duration = Duration::from_secs(2);
+/// The 4 s Lambda limit minus the rest of the round trip; HA gathers candidates for up to 1.5 s of it.
+const HA_OFFER_TIMEOUT: Duration = Duration::from_millis(3000);
+/// Total budget sent to HA, which stops (and closes the session itself) after it.
+const HA_BUDGET_MS: u64 = 2700;
+const HA_GATHER_MS: u64 = 1500;
+/// Closing a replaced or expired session must not eat the answer's time.
+const END_OLD_TIMEOUT: Duration = Duration::from_millis(500);
 const SESSION_TTL: Duration = Duration::from_secs(3600);
 
 pub fn is_camera_endpoint(id: &str) -> bool {
@@ -335,25 +345,47 @@ impl Whep for ReqwestWhep {
     }
 }
 
-/// `sessionId -> WHEP session URL`, entries expire after an hour. The URL is a secret.
+/// How to end a session at its source.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SessionRef {
+    /// WHEP session URL (a secret).
+    Whep(String),
+    /// Session id of the HA integration's `camera_offer`.
+    Ha(String),
+}
+
+/// `sessionId -> session at the source`, entries expire after an hour.
 #[derive(Default)]
-pub struct Sessions(Mutex<HashMap<String, (String, Instant)>>);
+pub struct Sessions(Mutex<HashMap<String, (SessionRef, Instant)>>);
 
 impl Sessions {
-    fn map(&self) -> std::sync::MutexGuard<'_, HashMap<String, (String, Instant)>> {
+    fn map(&self) -> std::sync::MutexGuard<'_, HashMap<String, (SessionRef, Instant)>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub fn insert(&self, session: &str, location: String) {
-        let mut m = self.map();
-        m.retain(|_, (_, t)| t.elapsed() < SESSION_TTL);
-        m.insert(session.to_string(), (location, Instant::now()));
+    /// Stores the session; returns the one it replaced (same Alexa session id), which must be ended.
+    pub fn insert(&self, session: &str, source: SessionRef) -> Option<SessionRef> {
+        self.map()
+            .insert(session.to_string(), (source, Instant::now()))
+            .map(|(old, _)| old)
     }
 
-    pub fn take(&self, session: &str) -> Option<String> {
+    /// Removes and returns the entries older than an hour; they must be ended at their source.
+    pub fn drain_expired(&self) -> Vec<SessionRef> {
         let mut m = self.map();
-        m.retain(|_, (_, t)| t.elapsed() < SESSION_TTL);
-        m.remove(session).map(|(l, _)| l)
+        let old: Vec<String> = m
+            .iter()
+            .filter(|(_, (_, t))| t.elapsed() >= SESSION_TTL)
+            .map(|(k, _)| k.clone())
+            .collect();
+        old.iter()
+            .filter_map(|k| m.remove(k))
+            .map(|(r, _)| r)
+            .collect()
+    }
+
+    pub fn take(&self, session: &str) -> Option<SessionRef> {
+        self.map().remove(session).map(|(l, _)| l)
     }
 
     #[cfg(test)]
@@ -372,10 +404,62 @@ fn event(name: &str, camera_id: &str, correlation: Option<&str>, payload: Value)
                      "endpoint": {"endpointId": camera_id}, "payload": payload}})
 }
 
+/// Ends a session at its source (WHEP DELETE with the camera's credentials for the same origin, or
+/// `camera_close`). Errors are only warned.
+async fn end_session(cam: &CameraConfig, whep: &dyn Whep, ha: &dyn HaApi, r: SessionRef) {
+    match (r, cam.source()) {
+        (SessionRef::Whep(location), source) => {
+            let auth = match source {
+                Some(CameraSource::Whep(url, Some(a))) if same_origin(url.expose(), &location) => {
+                    Some(a.expose())
+                }
+                _ => None,
+            };
+            if let Err(e) = whep.delete(&location, auth).await {
+                warn!(camera = %cam.id, "WHEP DELETE failed: {e}");
+            }
+        }
+        (SessionRef::Ha(id), _) => {
+            let cmd = json!({"type": CMD_CAMERA_CLOSE, "session_id": id});
+            if let Err(e) = ha.command(cmd, DELETE_TIMEOUT).await {
+                warn!(camera = %cam.id, "HA camera close failed: {e}");
+            }
+        }
+    }
+}
+
+/// Expired and replaced sessions, bounded so the new offer keeps its time.
+async fn end_old(cam: &CameraConfig, whep: &dyn Whep, ha: &dyn HaApi, old: Vec<SessionRef>) {
+    for r in old {
+        let _ = tokio::time::timeout(END_OLD_TIMEOUT, end_session(cam, whep, ha, r)).await;
+    }
+}
+
+/// `camera_offer` at the HA integration: `(answer SDP, session id)`.
+async fn ha_offer(ha: &dyn HaApi, entity: &str, offer: &str) -> Result<(String, String), String> {
+    let cmd = json!({"type": CMD_CAMERA_OFFER, "entity_id": entity, "offer": offer,
+                     "gather_ms": HA_GATHER_MS, "budget_ms": HA_BUDGET_MS});
+    let result = ha
+        .command(cmd, HA_OFFER_TIMEOUT)
+        .await
+        .map_err(|e| e.to_string())?;
+    let field = |k: &str| {
+        result[k]
+            .as_str()
+            .filter(|v| !v.is_empty())
+            .map(str::to_string)
+    };
+    match (field("answer"), field("session_id")) {
+        (Some(a), Some(s)) => Ok((a, s)),
+        _ => Err("camera_offer result has no answer/session_id".into()),
+    }
+}
+
 /// Answers an RTCSessionController directive. `Err` is the response error code of the protocol.
 pub async fn handle_directive(
     cam: &CameraConfig,
     whep: &dyn Whep,
+    ha: &dyn HaApi,
     sessions: &Sessions,
     directive: &Value,
 ) -> Result<Value, String> {
@@ -404,23 +488,42 @@ pub async fn handle_directive(
                 .and_then(Value::as_str)
                 .ok_or_else(|| "invalid_directive".to_string())?;
             debug!(camera = %cam.id, offer = %offer, "SDP offer");
-            info!(camera = %cam.id, offer_len = offer.len(), "WHEP offer");
-            let answer = whep
-                .offer(
-                    cam.whep.expose(),
-                    cam.whep_auth.as_ref().map(crate::config::Secret::expose),
-                    offer.to_string(),
-                )
-                .await
-                .map_err(|e| {
-                    warn!(camera = %cam.id, "WHEP failed: {e}");
-                    "endpoint_unreachable".to_string()
-                })?;
-            let filtered = filter_candidates(&answer.sdp, &cam.ice_hosts);
+            let mut old = sessions.drain_expired();
+            old.extend(sessions.take(session)); // Alexa reuses a session id: end the previous one first
+            end_old(cam, whep, ha, old).await;
+            info!(camera = %cam.id, offer_len = offer.len(), "camera offer");
+            let (raw, session_ref) = match cam.source() {
+                Some(CameraSource::Whep(url, auth)) => {
+                    let answer = whep
+                        .offer(
+                            url.expose(),
+                            auth.map(crate::config::Secret::expose),
+                            offer.to_string(),
+                        )
+                        .await
+                        .map_err(|e| {
+                            warn!(camera = %cam.id, "WHEP failed: {e}");
+                            "endpoint_unreachable".to_string()
+                        })?;
+                    (answer.sdp, answer.location.map(SessionRef::Whep))
+                }
+                Some(CameraSource::Ha(entity)) => {
+                    let (sdp, id) = ha_offer(ha, entity, offer).await.map_err(|e| {
+                        warn!(camera = %cam.id, "HA camera offer failed: {e}");
+                        "endpoint_unreachable".to_string()
+                    })?;
+                    (sdp, Some(SessionRef::Ha(id)))
+                }
+                None => return Err("endpoint_unreachable".into()),
+            };
+            let filtered = filter_candidates(&raw, &cam.ice_hosts);
             debug!(camera = %cam.id, answer = %filtered, "SDP answer");
-            info!(camera = %cam.id, answer_len = filtered.len(), "WHEP answer");
-            if let Some(l) = answer.location {
-                sessions.insert(session, l);
+            info!(camera = %cam.id, answer_len = filtered.len(), "camera answer");
+            if let Some(r) = session_ref {
+                // a concurrent offer with the same id may have stored one meanwhile
+                if let Some(prev) = sessions.insert(session, r) {
+                    end_old(cam, whep, ha, vec![prev]).await;
+                }
             }
             Ok(event(
                 "AnswerGeneratedForSession",
@@ -439,18 +542,8 @@ pub async fn handle_directive(
             ))
         }
         Some("SessionDisconnected") => {
-            if let Some(location) = sessions.take(session)
-                && let Err(e) = whep
-                    .delete(
-                        &location,
-                        cam.whep_auth
-                            .as_ref()
-                            .map(crate::config::Secret::expose)
-                            .filter(|_| same_origin(cam.whep.expose(), &location)),
-                    )
-                    .await
-            {
-                warn!(camera = %cam.id, "WHEP DELETE failed: {e}");
+            if let Some(r) = sessions.take(session) {
+                end_session(cam, whep, ha, r).await;
             }
             info!(camera = %cam.id, "session disconnected");
             Ok(event(
@@ -479,6 +572,56 @@ a=candidate:7 1 udp 16777215 5.6.7.8 3478 typ relay raddr 1.2.3.4 rport 5\r\n\
 a=candidate:8 1 udp 1694498815 2001:db8::2 8189 typ srflx\r\n\
 a=candidate:9 1 udp 2130706431 abcd.local 8189 typ host\r\n\
 a=end-of-candidates\r\n";
+
+    /// HA without the integration commands (REST mode).
+    pub struct NoHa;
+
+    impl HaApi for NoHa {
+        fn directive<'a>(
+            &'a self,
+            _who: crate::ha_api::Caller<'a>,
+            _directive: &'a Value,
+        ) -> BoxFut<'a, Result<Value, crate::ha_http::HaError>> {
+            Box::pin(async { Err(crate::ha_http::HaError::Unreachable("no".into())) })
+        }
+    }
+
+    /// Records `camera_offer` / `camera_close` commands.
+    #[derive(Default)]
+    pub struct FakeHa {
+        pub fail: bool,
+        pub bad_result: bool,
+        pub commands: Mutex<Vec<(Value, Duration)>>,
+    }
+
+    impl HaApi for FakeHa {
+        fn directive<'a>(
+            &'a self,
+            _who: crate::ha_api::Caller<'a>,
+            _directive: &'a Value,
+        ) -> BoxFut<'a, Result<Value, crate::ha_http::HaError>> {
+            Box::pin(async { Err(crate::ha_http::HaError::Unreachable("no".into())) })
+        }
+
+        fn command<'a>(
+            &'a self,
+            payload: Value,
+            timeout: Duration,
+        ) -> BoxFut<'a, Result<Value, crate::ha_http::HaError>> {
+            let is_offer = payload["type"] == CMD_CAMERA_OFFER;
+            self.commands.lock().unwrap().push((payload, timeout));
+            let out = if self.fail {
+                Err(crate::ha_http::HaError::Ws("camera_error: boom".into()))
+            } else if self.bad_result {
+                Ok(json!({}))
+            } else if is_offer {
+                Ok(json!({"session_id": "hs1", "answer": SDP}))
+            } else {
+                Ok(json!(null))
+            };
+            Box::pin(async move { out })
+        }
+    }
 
     #[derive(Default)]
     pub struct FakeWhep {
@@ -531,6 +674,151 @@ mod tests {
     use super::fake::*;
     use super::*;
     use std::sync::Arc;
+
+    fn ha_cfg() -> Config {
+        Config::parse(
+            r#"thing = "t"
+[ha]
+url = "http://ha"
+token_file = "x"
+api = "websocket"
+[[cameras]]
+id = "g"
+name = "G"
+ha_entity = "camera.garden"
+ice_hosts = ["192.0.2.8"]
+"#,
+        )
+        .unwrap()
+    }
+
+    fn offer_d() -> Value {
+        directive(
+            "InitiateSessionWithOffer",
+            json!({"sessionId":"s1","offer":{"format":"SDP","value":"v=0\r\nOFFER"}}),
+        )
+    }
+
+    #[tokio::test]
+    async fn ha_source_offer_and_close() {
+        let c = ha_cfg();
+        let (w, ha, s) = (FakeWhep::default(), FakeHa::default(), Sessions::default());
+        let r = handle_directive(&c.cameras[0], &w, &ha, &s, &offer_d())
+            .await
+            .unwrap();
+        assert_eq!(r["event"]["header"]["name"], "AnswerGeneratedForSession");
+        let answer = r["event"]["payload"]["answer"]["value"].as_str().unwrap();
+        assert_eq!(answer, filter_candidates(SDP, &["192.0.2.8".to_string()]));
+        assert!(!answer.contains("198.51.100.8"));
+        {
+            let cmds = ha.commands.lock().unwrap();
+            assert_eq!(cmds[0].0["type"], "aws_hass_bridge/camera_offer");
+            assert_eq!(cmds[0].0["entity_id"], "camera.garden");
+            assert_eq!(cmds[0].0["offer"], "v=0\r\nOFFER");
+            assert_eq!(cmds[0].0["gather_ms"], 1500);
+            assert_eq!(cmds[0].0["budget_ms"], 2700);
+            assert_eq!(cmds[0].1, Duration::from_millis(3000));
+        }
+        assert!(w.offers.lock().unwrap().is_empty());
+        assert_eq!(s.len(), 1);
+        handle_directive(
+            &c.cameras[0],
+            &w,
+            &ha,
+            &s,
+            &directive("SessionDisconnected", json!({"sessionId":"s1"})),
+        )
+        .await
+        .unwrap();
+        let cmds = ha.commands.lock().unwrap();
+        assert_eq!(
+            cmds[1].0,
+            json!({"type":"aws_hass_bridge/camera_close","session_id":"hs1"})
+        );
+        assert!(w.deletes.lock().unwrap().is_empty());
+        assert_eq!(s.len(), 0);
+    }
+
+    #[tokio::test]
+    async fn reused_session_id_ends_the_old_session_first() {
+        // HA source
+        let c = ha_cfg();
+        let (w, ha, s) = (FakeWhep::default(), FakeHa::default(), Sessions::default());
+        for _ in 0..2 {
+            handle_directive(&c.cameras[0], &w, &ha, &s, &offer_d())
+                .await
+                .unwrap();
+        }
+        let types: Vec<String> = ha
+            .commands
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(p, _)| p["type"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(
+            types,
+            [
+                "aws_hass_bridge/camera_offer",
+                "aws_hass_bridge/camera_close",
+                "aws_hass_bridge/camera_offer"
+            ]
+        );
+        assert_eq!(s.len(), 1);
+        // WHEP source
+        let c = cfg();
+        let (w, s) = (FakeWhep::default(), Sessions::default());
+        for _ in 0..2 {
+            handle_directive(&c.cameras[0], &w, &NoHa, &s, &offer_d())
+                .await
+                .unwrap();
+        }
+        assert_eq!(
+            *w.deletes.lock().unwrap(),
+            ["http://cam:8889/secret/garden/whep/sess1"]
+        );
+        assert_eq!(s.len(), 1);
+    }
+
+    #[test]
+    fn sessions_replace_and_expiry() {
+        let s = Sessions::default();
+        assert!(s.insert("a", SessionRef::Ha("1".into())).is_none());
+        assert_eq!(
+            s.insert("a", SessionRef::Ha("2".into())),
+            Some(SessionRef::Ha("1".into()))
+        );
+        assert!(s.drain_expired().is_empty());
+        assert_eq!(s.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn ha_source_failures_are_unreachable() {
+        let c = ha_cfg();
+        for ha in [
+            FakeHa {
+                fail: true,
+                ..Default::default()
+            },
+            FakeHa {
+                bad_result: true,
+                ..Default::default()
+            },
+        ] {
+            let (w, s) = (FakeWhep::default(), Sessions::default());
+            let e = handle_directive(&c.cameras[0], &w, &ha, &s, &offer_d())
+                .await
+                .unwrap_err();
+            assert_eq!(e, "endpoint_unreachable");
+            assert_eq!(s.len(), 0);
+        }
+        // REST mode: no command support
+        let (w, s) = (FakeWhep::default(), Sessions::default());
+        let e = handle_directive(&c.cameras[0], &w, &NoHa, &s, &offer_d())
+            .await
+            .unwrap_err();
+        assert_eq!(e, "endpoint_unreachable");
+    }
 
     fn cfg() -> Config {
         Config::parse(
@@ -804,7 +1092,9 @@ two_way_audio = true
             "InitiateSessionWithOffer",
             json!({"sessionId":"s1","offer":{"format":"SDP","value":"v=0\r\nOFFER"}}),
         );
-        let r = handle_directive(&c.cameras[0], &w, &s, &d).await.unwrap();
+        let r = handle_directive(&c.cameras[0], &w, &NoHa, &s, &d)
+            .await
+            .unwrap();
         let h = &r["event"]["header"];
         assert_eq!(h["namespace"], RTC);
         assert_eq!(h["name"], "AnswerGeneratedForSession");
@@ -841,11 +1131,13 @@ two_way_audio = true
             "InitiateSessionWithOffer",
             json!({"sessionId":"s1","offer":{"format":"SDP","value":"v=0"}}),
         );
-        handle_directive(&c.cameras[0], &w, &s, &offer)
+        handle_directive(&c.cameras[0], &w, &NoHa, &s, &offer)
             .await
             .unwrap();
         let off = directive("SessionDisconnected", json!({"sessionId":"s1"}));
-        handle_directive(&c.cameras[0], &w, &s, &off).await.unwrap();
+        handle_directive(&c.cameras[0], &w, &NoHa, &s, &off)
+            .await
+            .unwrap();
         assert_eq!(
             *w.offer_auth.lock().unwrap(),
             [Some("user:pa:ss".to_string())]
@@ -864,11 +1156,13 @@ two_way_audio = true
             "InitiateSessionWithOffer",
             json!({"sessionId":"s1","offer":{"format":"SDP","value":"v=0"}}),
         );
-        handle_directive(&c.cameras[0], &w, &s, &offer)
+        handle_directive(&c.cameras[0], &w, &NoHa, &s, &offer)
             .await
             .unwrap();
         let off = directive("SessionDisconnected", json!({"sessionId":"s1"}));
-        handle_directive(&c.cameras[0], &w, &s, &off).await.unwrap();
+        handle_directive(&c.cameras[0], &w, &NoHa, &s, &off)
+            .await
+            .unwrap();
         assert_eq!(*w.offer_auth.lock().unwrap(), [None]);
         assert_eq!(*w.delete_auth.lock().unwrap(), [None]);
     }
@@ -920,9 +1214,9 @@ two_way_audio = true
                 "InitiateSessionWithOffer",
                 json!({"sessionId":"s1","offer":{"format":"SDP","value":"v=0"}}),
             );
-            handle_directive(cam, &w, &s, &offer).await.unwrap();
+            handle_directive(cam, &w, &NoHa, &s, &offer).await.unwrap();
             let off = directive("SessionDisconnected", json!({"sessionId":"s1"}));
-            handle_directive(cam, &w, &s, &off).await.unwrap();
+            handle_directive(cam, &w, &NoHa, &s, &off).await.unwrap();
             assert_eq!(*w.delete_auth.lock().unwrap(), [expect]);
         }
     }
@@ -942,7 +1236,7 @@ two_way_audio = true
             json!({"sessionId":"s1","offer":{"format":"SDP","value":"x"}}),
         );
         assert_eq!(
-            handle_directive(&c.cameras[0], &w, &s, &d)
+            handle_directive(&c.cameras[0], &w, &NoHa, &s, &d)
                 .await
                 .unwrap_err(),
             "endpoint_unreachable"
@@ -958,12 +1252,13 @@ two_way_audio = true
             "InitiateSessionWithOffer",
             json!({"sessionId":"s1","offer":{"format":"SDP","value":"x"}}),
         );
-        handle_directive(&c.cameras[0], &w, &s, &offer)
+        handle_directive(&c.cameras[0], &w, &NoHa, &s, &offer)
             .await
             .unwrap();
         let r = handle_directive(
             &c.cameras[0],
             &w,
+            &NoHa,
             &s,
             &directive("SessionConnected", json!({"sessionId":"s1"})),
         )
@@ -975,6 +1270,7 @@ two_way_audio = true
         let r = handle_directive(
             &c.cameras[0],
             &w,
+            &NoHa,
             &s,
             &directive("SessionDisconnected", json!({"sessionId":"s1"})),
         )
@@ -991,6 +1287,7 @@ two_way_audio = true
         handle_directive(
             &c.cameras[0],
             &w,
+            &NoHa,
             &s,
             &directive("SessionDisconnected", json!({"sessionId":"zzz"})),
         )
@@ -1006,21 +1303,21 @@ two_way_audio = true
         let mut d = directive("TurnOn", json!({}));
         d["header"]["namespace"] = json!("Alexa.PowerController");
         assert_eq!(
-            handle_directive(&c.cameras[0], &*w, &s, &d)
+            handle_directive(&c.cameras[0], &*w, &NoHa, &s, &d)
                 .await
                 .unwrap_err(),
             "invalid_directive"
         );
         let d = directive("Bogus", json!({"sessionId":"s"}));
         assert_eq!(
-            handle_directive(&c.cameras[0], &*w, &s, &d)
+            handle_directive(&c.cameras[0], &*w, &NoHa, &s, &d)
                 .await
                 .unwrap_err(),
             "invalid_directive"
         );
         let d = directive("InitiateSessionWithOffer", json!({"sessionId":"s"}));
         assert_eq!(
-            handle_directive(&c.cameras[0], &*w, &s, &d)
+            handle_directive(&c.cameras[0], &*w, &NoHa, &s, &d)
                 .await
                 .unwrap_err(),
             "invalid_directive"

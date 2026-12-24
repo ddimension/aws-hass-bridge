@@ -54,7 +54,9 @@ pub struct CameraConfig {
     /// Alexa friendly name.
     pub name: String,
     /// WHEP URL of the WebRTC server. Secret (may contain a secret path): never logged.
-    pub whep: Secret,
+    /// Without it (and without `whep_auth`) the camera uses the HA camera `ha_entity` (source "ha").
+    #[serde(default)]
+    pub whep: Option<Secret>,
     /// Optional `user:password`: sent as HTTP Basic auth on every WHEP request (offer and
     /// DELETE), e.g. for go2rtc. Wins over userinfo in the `whep` URL. Secret: never logged.
     #[serde(default)]
@@ -76,7 +78,25 @@ pub struct CameraConfig {
     pub attach_to: Option<String>,
 }
 
+/// Where the WebRTC session of a camera comes from.
+#[derive(Debug, Clone, Copy)]
+pub enum CameraSource<'a> {
+    /// A WHEP server (URL, optional `user:password`).
+    Whep(&'a Secret, Option<&'a Secret>),
+    /// The HA camera entity, through the integration's `camera_offer` command (HA's go2rtc).
+    Ha(&'a str),
+}
+
 impl CameraConfig {
+    /// `None` only for an unvalidated config (`Config::parse` guarantees a source).
+    pub fn source(&self) -> Option<CameraSource<'_>> {
+        match (&self.whep, self.ha_entity.as_deref()) {
+            (Some(w), _) => Some(CameraSource::Whep(w, self.whep_auth.as_ref())),
+            (None, Some(e)) => Some(CameraSource::Ha(e)),
+            (None, None) => None,
+        }
+    }
+
     pub fn endpoint_id(&self) -> String {
         format!("camera#{}", self.id)
     }
@@ -243,12 +263,32 @@ impl Config {
             );
             ensure!(seen.insert(id.as_str()), "duplicate camera id `{id}`");
             ensure!(!cam.name.trim().is_empty(), "camera `{id}`: name is empty");
-            let whep = cam.whep.expose();
-            ensure!(
-                (whep.starts_with("http://") || whep.starts_with("https://"))
-                    && reqwest::Url::parse(whep).is_ok(),
-                "camera `{id}`: whep must be an http:// or https:// URL"
-            );
+            match &cam.whep {
+                Some(w) => {
+                    let whep = w.expose();
+                    ensure!(
+                        (whep.starts_with("http://") || whep.starts_with("https://"))
+                            && reqwest::Url::parse(whep).is_ok(),
+                        "camera `{id}`: whep must be an http:// or https:// URL"
+                    );
+                }
+                None => {
+                    ensure!(
+                        cam.whep_auth.is_none(),
+                        "camera `{id}`: whep_auth needs whep"
+                    );
+                    ensure!(
+                        cam.ha_entity
+                            .as_deref()
+                            .is_some_and(|e| e.starts_with("camera.") && e.len() > 7),
+                        "camera `{id}`: set either whep, or ha_entity = \"camera.<name>\" to use the HA camera"
+                    );
+                    ensure!(
+                        cfg.ha.api == HaApiMode::Websocket,
+                        "camera `{id}`: a camera without whep (source \"ha\") needs ha.api = \"websocket\""
+                    );
+                }
+            }
             if let Some(a) = &cam.whep_auth {
                 ensure!(
                     a.expose()
@@ -527,6 +567,40 @@ whep = "http://192.168.1.8:8889/s3cret/garden/whep"
             format!("{CAM}[[cameras]]\nid = \"gardencam\"\nname = \"x\"\nwhep = \"http://h/w\"\n"),
         ] {
             assert!(Config::parse(&format!("{MINIMAL}{bad}")).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn camera_source_ha() {
+        let ha = "[ha]\nurl = \"http://h\"\ntoken_file = \"x\"\napi = \"websocket\"\n";
+        let cam = "[[cameras]]\nid = \"g\"\nname = \"G\"\nha_entity = \"camera.garden\"\n";
+        let c = Config::parse(&format!("thing = \"t\"\n{ha}{cam}")).unwrap();
+        assert!(matches!(
+            c.cameras[0].source(),
+            Some(CameraSource::Ha("camera.garden"))
+        ));
+        let c = Config::parse(&format!("{MINIMAL}{CAM}")).unwrap();
+        assert!(matches!(
+            c.cameras[0].source(),
+            Some(CameraSource::Whep(..))
+        ));
+        // whep + ha_entity is still whep (ha_entity only attaches)
+        let c = Config::parse(&format!("{MINIMAL}{CAM}ha_entity = \"camera.x\"\n")).unwrap();
+        assert!(matches!(
+            c.cameras[0].source(),
+            Some(CameraSource::Whep(..))
+        ));
+        for bad in [
+            format!("thing = \"t\"\n{ha}[[cameras]]\nid = \"g\"\nname = \"G\"\n"),
+            format!("thing = \"t\"\n{ha}{cam}whep_auth = \"u:hunter2\"\n"),
+            format!(
+                "thing = \"t\"\n{ha}[[cameras]]\nid = \"g\"\nname = \"G\"\nha_entity = \"light.x\"\n"
+            ),
+            // REST mode
+            format!("thing = \"t\"\n[ha]\nurl = \"http://h\"\ntoken_file = \"x\"\n{cam}"),
+        ] {
+            let e = Config::parse(&bad).unwrap_err();
+            assert!(!format!("{e:#}").contains("hunter2"));
         }
     }
 

@@ -15,7 +15,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.loader import async_get_integration
 from homeassistant.util.dt import utcnow
 
-from . import accounts, merge, validate
+from . import accounts, camera_offer, merge, validate
 from .bridge_device import parse_status, should_write_request, update_sw_version
 from ._compat import vol
 from .adjust import (
@@ -36,6 +36,8 @@ from .const import (
     TEST_FILE,
     WS_ACCOUNT,
     WS_CALLERS,
+    WS_CAMERA_CLOSE,
+    WS_CAMERA_OFFER,
     WS_DIRECTIVE,
     WS_INFO,
     WS_STATUS,
@@ -100,6 +102,8 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_status)
     websocket_api.async_register_command(hass, ws_account)
     websocket_api.async_register_command(hass, ws_callers)
+    websocket_api.async_register_command(hass, ws_camera_offer)
+    websocket_api.async_register_command(hass, ws_camera_close)
 
 
 _OVERRIDES: dict[str, Any] = {"mtime": None, "data": None, "checked": 0.0}
@@ -320,3 +324,116 @@ async def ws_callers(hass: HomeAssistant, connection: websocket_api.ActiveConnec
         connection.send_error(msg["id"], ERR_NOT_LOADED, "aws_hass_bridge is not loaded")
         return
     connection.send_result(msg["id"], {"callers": await accounts.async_assigned_for_bridge(hass, store)})
+
+
+ERR_CAMERA = "camera_error"
+
+
+def _camera_sessions(hass: HomeAssistant) -> camera_offer.Sessions:
+    """session_id -> (camera entity_id, start) of the open WebRTC sessions."""
+    return hass.data.setdefault(DOMAIN, {}).setdefault("camera_sessions", {})
+
+
+def _camera_subs(hass: HomeAssistant) -> dict[str, tuple[Any, Any]]:
+    """session_id -> (connection, message id) of the cleanup registered in `connection.subscriptions`."""
+    return hass.data.setdefault(DOMAIN, {}).setdefault("camera_subs", {})
+
+
+def _forget_sub(hass: HomeAssistant, session_id: str) -> None:
+    entry = _camera_subs(hass).pop(session_id, None)
+    if entry is not None:
+        entry[0].subscriptions.pop(entry[1], None)
+
+
+def _camera_lookup(hass: HomeAssistant, entity_id: str) -> Any | None:
+    """The camera entity even when it is switched off (a session to close must still be found)."""
+    from homeassistant.components.camera.const import DATA_COMPONENT  # noqa: PLC0415
+
+    component = hass.data.get(DATA_COMPONENT)
+    return component.get_entity(entity_id) if component is not None else None
+
+
+def _close_camera_session(hass: HomeAssistant, session_id: str) -> None:
+    camera_offer.close_by_id(_camera_sessions(hass), lambda eid: _camera_lookup(hass, eid), session_id)
+    _forget_sub(hass, session_id)
+
+
+def close_camera_sessions(hass: HomeAssistant) -> None:
+    """Close every open camera session (integration unload)."""
+    for session_id in list(_camera_sessions(hass)):
+        _close_camera_session(hass, session_id)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_CAMERA_OFFER,
+        vol.Required("entity_id"): str,
+        vol.Required("offer"): str,
+        vol.Optional("gather_ms"): int,
+        vol.Optional("budget_ms"): int,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_camera_offer(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """WebRTC offer to an HA camera (built-in or external go2rtc behind it): {session_id, answer}.
+
+    The answer has the candidates of `gather_ms` (default 1500, max 3000) merged in, the whole call stops
+    after `budget_ms` (default 2700, see camera_offer.py). Camera lookup and WebRTC check as
+    camera/webrtc.py:require_webrtc_support (webrtc.py:213-249). Error texts are fixed: provider or exception
+    text may contain stream URLs."""
+    if _config(hass) is None:
+        connection.send_error(msg["id"], ERR_NOT_LOADED, "aws_hass_bridge is not loaded")
+        return
+    from homeassistant.components.camera.const import StreamType  # noqa: PLC0415
+    from homeassistant.components.camera.helper import get_camera_from_entity_id  # noqa: PLC0415
+    from homeassistant.exceptions import HomeAssistantError  # noqa: PLC0415
+
+    try:
+        camera = get_camera_from_entity_id(hass, msg["entity_id"])
+        supported = StreamType.WEB_RTC in camera.camera_capabilities.frontend_stream_types
+    except HomeAssistantError as err:
+        _LOGGER.debug("camera %s: %s", msg["entity_id"], type(err).__name__)
+        supported = False
+    if not supported:
+        connection.send_error(msg["id"], ERR_CAMERA, camera_offer.MSG_UNAVAILABLE)
+        return
+    sessions = _camera_sessions(hass)
+    camera_offer.sweep(sessions, lambda eid: _camera_lookup(hass, eid), time.monotonic())
+    session_id = camera_offer.new_session_id()
+    sessions[session_id] = (msg["entity_id"], time.monotonic())
+    # like camera/webrtc.py:ws_webrtc_offer (webrtc.py:274): closing the connection closes the session
+    connection.subscriptions[msg["id"]] = lambda: _close_camera_session(hass, session_id)
+    _camera_subs(hass)[session_id] = (connection, msg["id"])
+    try:
+        answer = await camera_offer.negotiate(
+            camera,
+            msg["offer"],
+            session_id,
+            camera_offer.clamp_gather_ms(msg.get("gather_ms", camera_offer.DEFAULT_GATHER_MS)),
+            camera_offer.clamp_budget_ms(msg.get("budget_ms", camera_offer.DEFAULT_BUDGET_MS)),
+        )
+    except camera_offer.CameraOfferError as err:
+        _close_camera_session(hass, session_id)
+        connection.send_error(msg["id"], ERR_CAMERA, str(err))
+        return
+    except Exception as err:  # noqa: BLE001 - provider bugs
+        _LOGGER.debug("camera offer for %s: %s", msg["entity_id"], type(err).__name__)
+        _close_camera_session(hass, session_id)
+        connection.send_error(msg["id"], ERR_CAMERA, camera_offer.MSG_FAILED)
+        return
+    except BaseException:  # cancelled: negotiate closed the HA side
+        _close_camera_session(hass, session_id)
+        raise
+    connection.send_result(msg["id"], {"session_id": session_id, "answer": answer})
+
+
+@websocket_api.websocket_command({vol.Required("type"): WS_CAMERA_CLOSE, vol.Required("session_id"): str})
+@websocket_api.require_admin
+@callback
+def ws_camera_close(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Close a camera session; unknown ids are ignored."""
+    _close_camera_session(hass, msg["session_id"])
+    connection.send_result(msg["id"])

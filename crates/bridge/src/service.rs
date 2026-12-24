@@ -288,7 +288,7 @@ impl Service {
                     && c.allows(&req.caller)
             })
             .ok_or_else(|| "forbidden".to_string())?;
-        camera::handle_directive(cam, &*self.whep, &self.sessions, &req.directive).await
+        camera::handle_directive(cam, &*self.whep, &*self.api, &self.sessions, &req.directive).await
     }
 
     async fn handle_raw_request(self: Arc<Self>, payload: Vec<u8>) {

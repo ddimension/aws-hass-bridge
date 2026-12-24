@@ -114,31 +114,17 @@ done
 log "configuration, key and certificate found"
 
 # 6. Config
-if [ -f "$CONF_DIR/config.toml" ]; then
-  log "using config.toml from the add-on config folder; options are ignored except log_level/install_integration"
-  CONFIG=$CONF_DIR/config.toml
-else
-  [ -n "$(opt '.thing // ""')" ] || die "option 'thing' is empty"
-  [ -n "$(opt '.iot_endpoint // ""')" ] || die "option 'iot_endpoint' is empty"
-  CONFIG=$RUN_DIR/config.toml
-  jq -r --arg cert "$cert" --arg key "$key" --arg tf "$TOKEN_FILE" '
+# TOML of the cameras in the add-on options, minus the ids in $1 (JSON array); $2 = "true" if cameras without
+# whep (source "ha") are usable (ha.api = "websocket"). One mapping for both paths below.
+camera_blocks() {
+  jq -r --argjson skip "$1" --argjson ws "$2" '
     def s: tojson;
-    "thing = \(.thing | s)",
-    "iot_endpoint = \(.iot_endpoint | s)",
-    "cert = \($cert | s)",
-    "key = \($key | s)",
-    "",
-    "[ha]",
-    "url = \("http://supervisor/core" | s)",
-    "api = \("websocket" | s)",
-    "token_file = \($tf | s)",
-    "deny = [\((.deny // []) | map(s) | join(", "))]",
-    ((.cameras // [])[] |
+    ((.cameras // [])[] | select(.id as $i | ($skip | index($i)) | not) | select($ws or ((.whep // "") != "")) |
       "",
       "[[cameras]]",
       "id = \(.id | s)",
       "name = \(.name | s)",
-      "whep = \(.whep | s)",
+      (if (.whep // "") != "" then "whep = \(.whep | s)" else empty end),
       (if (.whep_auth // "") != "" then "whep_auth = \(.whep_auth | s)" else empty end),
       (if (.description // "") != "" then "description = \(.description | s)" else empty end),
       (if (.ha_entity // "") != "" then "ha_entity = \(.ha_entity | s)" else empty end),
@@ -147,7 +133,51 @@ else
         "ice_hosts = [\(.ice_hosts | split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(. != "")) | map(s) | join(", "))]"
        else empty end),
       (if .two_way_audio == true then "two_way_audio = true" else empty end))
-  ' "$OPTIONS" >"$CONFIG"
+  ' "$OPTIONS"
+}
+
+if [ -f "$CONF_DIR/config.toml" ]; then
+  CONFIG=$CONF_DIR/config.toml
+  # camera ids already defined in the file (ids only occur in [[cameras]])
+  have=$(sed -n 's/^[[:space:]]*id[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$CONFIG" | jq -R . | jq -s -c .)
+  if [ "$(opt '(.cameras // []) | length')" != "0" ]; then
+    for id in $(jq -r --argjson have "$have" '(.cameras // [])[] | select(.id as $i | $have | index($i)) | .id' "$OPTIONS"); do
+      log "camera option '$id' ignored: a camera with this id is already defined in config.toml"
+    done
+    # a camera without whep needs `api = "websocket"` (config.rs: HaApiMode, default http)
+    ws=false
+    if grep -Eq '^[[:space:]]*api[[:space:]]*=[[:space:]]*"websocket"' "$CONFIG"; then ws=true; fi
+    if [ "$ws" = false ]; then
+      for id in $(jq -r '(.cameras // [])[] | select((.whep // "") == "") | .id' "$OPTIONS"); do
+        log "camera option '$id' ignored: it has no whep (source ha), which needs api = \"websocket\" in the [ha] section of config.toml"
+      done
+    fi
+    CONFIG=$RUN_DIR/config.toml
+    { cat "$CONF_DIR/config.toml"; camera_blocks "$have" "$ws"; } >"$CONFIG"
+    log "using config.toml from the add-on config folder plus the camera options; other options are ignored except log_level/install_integration"
+  else
+    log "using config.toml from the add-on config folder; options are ignored except log_level/install_integration"
+  fi
+else
+  [ -n "$(opt '.thing // ""')" ] || die "option 'thing' is empty"
+  [ -n "$(opt '.iot_endpoint // ""')" ] || die "option 'iot_endpoint' is empty"
+  CONFIG=$RUN_DIR/config.toml
+  {
+    jq -r --arg cert "$cert" --arg key "$key" --arg tf "$TOKEN_FILE" '
+      def s: tojson;
+      "thing = \(.thing | s)",
+      "iot_endpoint = \(.iot_endpoint | s)",
+      "cert = \($cert | s)",
+      "key = \($key | s)",
+      "",
+      "[ha]",
+      "url = \("http://supervisor/core" | s)",
+      "api = \("websocket" | s)",
+      "token_file = \($tf | s)",
+      "deny = [\((.deny // []) | map(s) | join(", "))]"
+    ' "$OPTIONS"
+    camera_blocks '[]' true
+  } >"$CONFIG"
 fi
 
 # 7. Run. The add-on lives as long as the bridge: when it exits, the Supervisor restarts the add-on.

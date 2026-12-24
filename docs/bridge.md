@@ -133,14 +133,15 @@ the secondaries normally carry the merge label, and are not exposed themselves.
 
 ## Cameras
 HA's Alexa integration cannot do WebRTC for Alexa, so the bridge adds camera endpoints itself and
-answers their directives without calling HA. Each `[[cameras]]` entry:
+answers their directives itself. The video comes from a WHEP server (`whep`) or from an HA camera entity (source "ha", below). Each `[[cameras]]` entry:
 
 | Field | Default | Meaning |
 |---|---|---|
 | `id` | required | `[a-z0-9_]+`, unique. The endpoint id is `camera#<id>`. |
 | `name` | required | Alexa friendly name. |
-| `whep` | required | WHEP URL (`http(s)://`) of the WebRTC server. **Secret**: never logged (only the camera id is), kept out of `Debug` output. A secret path prefix on the server is the intended protection. |
+| `whep` | none | Source "whep": WHEP URL (`http(s)://`) of the WebRTC server. **Secret**: never logged (only the camera id is), kept out of `Debug` output. A secret path prefix on the server is the intended protection. |
 | `whep_auth` | none | `user:password` (secret, same redaction as `whep`; needs a `:` and a non-empty user). Sent as `Authorization: Basic …` on every WHEP request of the camera (offer POST and session DELETE). Needed for go2rtc, which only supports HTTP Basic auth on its API. Wins over userinfo (`user:pass@host`) in the `whep` URL if both are set. The DELETE carries it only when the session `Location` has the same origin (scheme, host, port) as `whep`; redirects are not followed. |
+| `ha_entity` | none | HA camera entity (`camera.<name>`). Without `whep`: source "ha" (below). With `whep`: only attaches the video to the Alexa device of that entity's HA device. |
 | `description` | `Camera via aws-hass-bridge` | Alexa description. |
 | `callers` | all callers | Callers who see the camera: config callers or linked accounts `acct-<12 hex>` (docs/linking.md); other names are rejected. |
 | `ice_hosts` | `[]` | IPv4 host candidates to keep in the SDP answer. Empty: keep all host candidates except loopback and link-local. |
@@ -152,13 +153,45 @@ A camera replaces an HA endpoint with the same id. The bridge publishes a StateR
 `EndpointHealth.connectivity = OK` for each camera after every discovery (start, hourly) and every MQTT
 reconnect; `ReportState` itself is answered by the Lambda from that cache.
 
+Exactly one source per camera: `whep` (optionally `whep_auth`), or neither of them and `ha_entity` (source "ha");
+`whep_auth` without `whep` is an error.
+
+### Source "ha": the camera through Home Assistant's go2rtc
+```toml
+[ha]
+api = "websocket"          # required: the offer goes through the aws_hass_bridge integration (>= 0.11.0)
+
+[[cameras]]
+id = "gardencam"
+name = "Gardencam"
+ha_entity = "camera.gardencam_main"
+ice_hosts = ["192.0.2.8"]
+```
+The bridge sends `aws_hass_bridge/camera_offer` (`entity_id`, `offer`, `gather_ms` = 1500) to the integration, which
+hands the offer to the camera entity's WebRTC API (`Camera.async_handle_async_webrtc_offer`), collects the ICE
+candidates HA trickles after the answer for `gather_ms` and returns one SDP answer with them merged in
+(`a=candidate` plus `a=end-of-candidates` per m-section). `SessionDisconnected` sends `camera_close`. The bridge also sends `budget_ms` = 2700: HA stops
+there (no answer: it closes the session itself), gathering ends after 300 ms without a new candidate, after `gather_ms`
+or at the budget. The bridge call times out after 3.0 s (Lambda limit 4 s); failure: `ENDPOINT_UNREACHABLE`. HA error
+texts are fixed ("camera offer failed", ...), details only at HA debug level. Sessions are closed when the bridge sends
+`camera_close`, when its WebSocket connection closes, or after an hour (sweep); the bridge ends a session whose Alexa
+`sessionId` is reused and expired ones (HA ones for sure).
+- Needs a WebRTC provider for the entity: HA's **go2rtc integration** (built in, or an **external go2rtc server** set with
+  `go2rtc: url:` in `configuration.yaml`) or a camera with native WebRTC. The bridge does not care which.
+- The camera needs no URL or password in the bridge config, and the entity is a normal HA camera.
+- ICE candidates come from that go2rtc server: the Echo / Fire TV must reach its WebRTC port (default 8555, or the
+  port in `go2rtc.yaml` `webrtc: listen`) on the address in the candidate; with HA in another VLAN than the Echos check the
+  routing/firewall. `ice_hosts` filters host candidates as for WHEP (without it all except loopback/link-local are kept).
+- Alexa needs Opus audio (or none): whether HA's go2rtc transcodes the camera's AAC is not guaranteed.
+- Without the integration or with `ha.api = "http"` a camera without `whep` is refused when the config loads.
+
 Directives (checked for age and visibility like all requests, then handled locally):
 - `InitiateSessionWithOffer`: the SDP offer is POSTed to `whep` (`Content-Type: application/sdp`, timeout 4 s,
   201 expected). The answer is filtered and returned as `AnswerGeneratedForSession`. The `Location` header
   (resolved against the WHEP URL) is remembered per `sessionId` for one hour. Failure, timeout or non-201:
   `ENDPOINT_UNREACHABLE`.
 - `SessionConnected`: acknowledged and logged.
-- `SessionDisconnected`: HTTP DELETE on the remembered session URL (2 s, errors only warned), then acknowledged.
+- `SessionDisconnected`: HTTP DELETE on the remembered session URL (2 s, errors only warned), or `camera_close` for source "ha", then acknowledged.
 - Any other namespace on a camera: `INVALID_DIRECTIVE`. Unknown camera or caller not allowed: `NO_SUCH_ENDPOINT`.
 
 Answer filtering: `a=candidate` lines are removed if they are IPv6 (Alexa supports IPv4 only), or `typ host`

@@ -46,14 +46,16 @@ itself. Without `config.toml` and without these options it only runs the web UI.
 | `deny` | Entity ids that are never exposed |
 | `install_integration` | Copy/update the custom integration into `/config/custom_components` (default on) |
 | `log_level` | `error`, `warn`, `info`, `debug` |
-| `cameras` | Cameras exposed to Alexa via WebRTC (WHEP): `id`, `name`, `whep` (secret URL), optional `whep_auth` (secret `user:password`, HTTP Basic auth for e.g. go2rtc), `description`, `ha_entity`, `attach_to`, `ice_hosts` (comma separated IPv4), `two_way_audio` |
+| `cameras` | Cameras exposed to Alexa via WebRTC: `id`, `name`, then either `whep` (secret URL) or, without `whep`, `ha_entity` (source "ha": the HA camera through HA's go2rtc, built in or external via `go2rtc: url:`; the Echos must reach the go2rtc WebRTC port, `ice_hosts` filters candidates), optional `whep_auth` (secret `user:password`, HTTP Basic auth for e.g. go2rtc), `description`, `ha_entity`, `attach_to`, `ice_hosts` (comma separated IPv4), `two_way_audio` |
 
 Which entities are exposed and which Alexa accounts see them is configured in the integration, not here.
 
 ## Own config.toml
 
-If the app config folder contains `config.toml`, it is used as is and the options above are ignored (except
-`log_level` and `install_integration`). The wizard writes one (and copies `deny` and `cameras` into it once; edit the file
+If the app config folder contains `config.toml`, it is used and the options above are ignored (except
+`log_level`, `install_integration` and **`cameras`**: option cameras are appended to a generated copy of the file, so
+they show up in the HA UI. An option camera whose `id` already exists in the file is skipped with a log message;
+a camera without `whep` needs `api = "websocket"` in the file's `[ha]` section, otherwise it is skipped with a log line). The duplicate check only recognises ids written as `id = "..."` with double quotes in the file. The wizard writes one (and copies `deny` and `cameras` into it once; edit the file
 afterwards). Use it for `callers`, `tuning` and everything else the form does not
 cover; see `config.example.toml`. Set `cert = "/config/cert.pem"` and `key = "/config/key.pem"`. The add-on always overrides `ha.url`,
 `ha.token_file` and the WebSocket URL with the Supervisor values (the `[ha]` section must still contain `url` and

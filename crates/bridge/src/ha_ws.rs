@@ -181,6 +181,8 @@ const CALLERS_RETRY: Duration = Duration::from_secs(5);
 pub const CMD_DIRECTIVE: &str = "aws_hass_bridge/directive";
 pub const CMD_INFO: &str = "aws_hass_bridge/info";
 /// Bridge health pushed to the integration on every heartbeat.
+pub const CMD_CAMERA_OFFER: &str = "aws_hass_bridge/camera_offer";
+pub const CMD_CAMERA_CLOSE: &str = "aws_hass_bridge/camera_close";
 pub const CMD_STATUS: &str = "aws_hass_bridge/status";
 /// A newly linked Amazon account, waiting for assignment in HA.
 pub const CMD_ACCOUNT: &str = "aws_hass_bridge/account";
@@ -264,6 +266,11 @@ impl WsApi {
     /// Not connected, queue full, timeout and a lost connection are `Unreachable`;
     /// an error result from HA is `Ws`.
     pub async fn call(&self, payload: Value) -> Result<Value, HaError> {
+        self.call_within(payload, self.timeout).await
+    }
+
+    /// Like [`call`](Self::call) with an explicit timeout.
+    pub async fn call_within(&self, payload: Value, timeout: Duration) -> Result<Value, HaError> {
         let unreachable = |why: &str| HaError::Unreachable(format!("HA WebSocket {why}"));
         if !self.state.connected.load(Ordering::Acquire) {
             return Err(unreachable("is not connected"));
@@ -272,7 +279,7 @@ impl WsApi {
         self.tx
             .try_send(Cmd { payload, reply })
             .map_err(|_| unreachable("command queue is full"))?;
-        match tokio::time::timeout(self.timeout, rx).await {
+        match tokio::time::timeout(timeout, rx).await {
             Err(_) => Err(unreachable("did not answer in time")),
             Ok(Err(_)) => Err(unreachable("connection was lost")),
             Ok(Ok(result)) => result,
@@ -303,6 +310,14 @@ impl HaApi for WsApi {
             self.call(directive_command(directive, user.as_deref()))
                 .await
         })
+    }
+
+    fn command<'a>(
+        &'a self,
+        payload: Value,
+        timeout: Duration,
+    ) -> BoxFut<'a, Result<Value, HaError>> {
+        Box::pin(async move { self.call_within(payload, timeout).await })
     }
 
     fn status<'a>(&'a self, status: &'a Value) -> BoxFut<'a, Result<(), HaError>> {

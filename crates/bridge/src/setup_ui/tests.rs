@@ -791,14 +791,18 @@ async fn finish_writes_a_valid_config() {
     std::fs::write(conf.join("key.pem"), "k").unwrap();
     std::fs::write(
         &a.options,
-        json!({"deny": ["climate.boiler"], "cameras": [{"id": "gardencam", "name": "Gardencam", "whep": "http://192.168.1.8:8889/secret/garden/whep", "whep_auth": "u:p", "ice_hosts": "192.168.2.8, 192.168.2.9", "two_way_audio": true}]}).to_string(),
+        json!({"deny": ["climate.boiler"], "cameras": [{"id": "gardencam", "name": "Gardencam", "whep": "http://192.168.1.8:8889/secret/garden/whep", "whep_auth": "u:p", "ice_hosts": "192.168.2.8, 192.168.2.9", "two_way_audio": true}, {"id": "kitty", "name": "Kitty", "ha_entity": "camera.kitty"}]}).to_string(),
     )
     .unwrap();
     assert_eq!(route(&a, &post("/finish", &[])).await.status, 303);
     let text_ = std::fs::read_to_string(conf.join("config.toml")).unwrap();
     let cfg = crate::config::Config::parse(&text_).unwrap();
     assert_eq!(cfg.thing, "home");
-    assert_eq!(cfg.cameras.len(), 1);
+    assert_eq!(cfg.cameras.len(), 2);
+    assert!(
+        cfg.cameras[1].whep.is_none()
+            && cfg.cameras[1].ha_entity.as_deref() == Some("camera.kitty")
+    );
     assert_eq!(cfg.cameras[0].whep_auth.as_ref().unwrap().expose(), "u:p");
     assert_eq!(cfg.ha.deny, ["climate.boiler"]);
     assert_eq!(

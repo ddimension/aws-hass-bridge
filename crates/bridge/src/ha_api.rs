@@ -29,6 +29,20 @@ pub trait HaApi: Send + Sync {
         Box::pin(async { Ok(()) })
     }
 
+    /// A raw integration command with its own timeout (`aws_hass_bridge/camera_offer`, `camera_close`);
+    /// only the WebSocket transport has it.
+    fn command<'a>(
+        &'a self,
+        _payload: Value,
+        _timeout: std::time::Duration,
+    ) -> BoxFut<'a, Result<Value, HaError>> {
+        Box::pin(async {
+            Err(HaError::Unreachable(
+                "needs ha.api = \"websocket\" and the aws_hass_bridge integration".into(),
+            ))
+        })
+    }
+
     /// Forwards a newly linked Amazon account (`{"caller","name","email"}`) to the integration;
     /// only the WebSocket transport has it.
     fn account<'a>(&'a self, _account: &'a Value) -> BoxFut<'a, Result<(), HaError>> {

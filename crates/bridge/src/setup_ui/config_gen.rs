@@ -29,7 +29,9 @@ fn camera(c: &Value) -> Table {
     let mut t = Table::new();
     t.insert("id".into(), s(str_of(c, "id")));
     t.insert("name".into(), s(str_of(c, "name")));
-    t.insert("whep".into(), s(c["whep"].as_str().unwrap_or_default()));
+    if let Some(w) = c["whep"].as_str().filter(|w| !w.is_empty()) {
+        t.insert("whep".into(), s(w));
+    }
     if let Some(a) = c["whep_auth"].as_str().filter(|a| !a.is_empty()) {
         t.insert("whep_auth".into(), s(a));
     }

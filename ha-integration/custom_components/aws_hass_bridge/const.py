@@ -59,3 +59,5 @@ STORAGE_ACCOUNTS_VERSION = 1
 ISSUE_NEW_ACCOUNT = "new_account"
 STATUS_PENDING = "pending"
 STATUS_ASSIGNED = "assigned"
+WS_CAMERA_OFFER = f"{DOMAIN}/camera_offer"
+WS_CAMERA_CLOSE = f"{DOMAIN}/camera_close"
