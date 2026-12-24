@@ -1,0 +1,31 @@
+[package]
+name = "aws-hass-bridge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+ahb-protocol = { path = "../protocol" }
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+tokio.workspace = true
+clap.workspace = true
+toml.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+reqwest.workspace = true
+tokio-tungstenite.workspace = true
+futures-util.workspace = true
+rumqttc.workspace = true
+rustls.workspace = true
+rustls-pemfile.workspace = true
+webpki-roots.workspace = true
+rcgen = { version = "0.14.12", default-features = false, features = ["ring", "pem"] }
+x509-parser = "0.18.1"
+getrandom = "0.3"
+sha2.workspace = true
+hex.workspace = true
+hmac = "0.12"
+base64 = "0.22"

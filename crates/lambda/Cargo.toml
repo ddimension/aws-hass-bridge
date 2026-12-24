@@ -1,0 +1,28 @@
+[package]
+name = "lambda"
+description = "Alexa Smart Home skill endpoint (AWS Lambda) of aws-hass-bridge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "bootstrap"
+path = "src/main.rs"
+
+[dependencies]
+ahb-protocol = { path = "../protocol" }
+lambda_runtime = "1"
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+sha2.workspace = true
+hex.workspace = true
+hmac = "0.12"
+reqwest.workspace = true
+rustls.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }

@@ -1,0 +1,10 @@
+/target
+/dist
+*.pem
+*.token
+config.toml
+.env*
+__pycache__/
+
+# build output / test temp dirs at any depth
+target/

@@ -1,0 +1,62 @@
+# aws-hass-bridge configuration. Copy to /data/config.toml and adjust.
+# All paths are inside the container. Token files hold one token each (whitespace is trimmed).
+
+# AWS IoT thing name: lowercase letters, digits and '-'.
+thing = "my-home"
+# AWS IoT data endpoint (ATS) of your account and region.
+iot_endpoint = "xxxxxxxxxxxxxx-ats.iot.eu-west-1.amazonaws.com"
+# Device certificate and private key of the thing (PEM).
+cert = "/data/cert.pem"
+key = "/data/key.pem"
+
+[ha]
+url = "http://homeassistant.local:8123"
+# Optional: WebSocket URL if it is not <url>/api/websocket (e.g. as add-on under the Supervisor).
+# websocket_url = "ws://supervisor/core/websocket"
+# The environment variables AHB_HA_URL, AHB_HA_TOKEN_FILE and AHB_HA_WS_URL override url, token_file
+# and websocket_url (empty values are ignored).
+# How Alexa directives reach HA: "http" (default; needs `alexa: smart_home:` in configuration.yaml) or
+# "websocket" (needs the aws_hass_bridge custom integration, see ha-integration/README.md; no YAML needed).
+# api = "http"
+# Long-lived token of an HA admin user (Discover, ReportState and the WebSocket registries).
+token_file = "/data/ha_bridge.token"
+# Optional, only for api = "http" (no integration): entities need this HA label to be exposed.
+# With api = "websocket" it is ignored: the integration options (expose_mode, exposed_entities,
+# excluded_entities) decide, and every endpoint its Discover returns is exposed (minus `deny`).
+# expose_label = "Alexa Skill"
+# Never exposed (second safety net, both modes).
+deny = ["climate.boiler"]
+
+# One section per person. The name must match the caller name configured in the Lambda.
+# Requests run with this caller's own HA token. token_file is optional: without it the bridge
+# token is used and the HA logbook shows the bridge user instead of the person.
+[callers.alice]
+token_file = "/data/ha_alice.token"
+
+[callers.bob]
+# Optional: bob only sees exposed entities that also carry one of these labels.
+labels = ["Alexa Bob"]
+
+# Optional: cameras that the bridge exposes to Alexa itself (WebRTC via WHEP, HA is not involved).
+# The endpoint id becomes "camera#gardencam". `whep` is a secret (may contain a secret path):
+# it is never logged. See docs/bridge.md.
+# [[cameras]]
+# id = "gardencam"                 # [a-z0-9_]+, unique
+# name = "Gardencam"               # Alexa friendly name
+# whep = "http://192.168.1.8:8889/<secret-prefix>/garden/whep"
+# whep_auth = "user:password"  # optional secret: HTTP Basic auth for the WHEP server (e.g. go2rtc api.username/password)
+# description = "Gartenkamera"     # optional
+# callers = ["alice"]              # optional, default: all callers
+# ice_hosts = ["192.168.2.8"]      # optional: IPv4 host candidates to keep (default: all except loopback/link-local)
+# two_way_audio = false            # optional
+# ha_entity = "camera.gardencam_main"  # optional: HA camera entity; the video joins the Alexa device of its HA device
+# attach_to = "binary_sensor.gardencam_motion"  # optional override: Alexa device to put the camera into; "" = never
+
+# Optional tuning (defaults shown).
+# [tuning]
+# state_debounce_ms = 500
+# discovery_debounce_ms = 5000
+# discovery_interval_s = 3600
+# heartbeat_interval_s = 60
+# request_max_age_s = 10
+# ha_timeout_ms = 3500

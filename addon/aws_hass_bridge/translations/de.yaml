@@ -1,0 +1,19 @@
+configuration:
+  thing:
+    name: Thing-Name
+    description: Name des AWS-IoT-Things (Kleinbuchstaben, Ziffern und "-").
+  iot_endpoint:
+    name: IoT-Endpunkt
+    description: AWS-IoT-Datenendpunkt (ATS) deines Kontos und deiner Region.
+  deny:
+    name: Nie freigeben
+    description: Entity-IDs, die niemals an Alexa freigegeben werden.
+  install_integration:
+    name: Integration installieren
+    description: Kopiert die Custom-Integration aws_hass_bridge in die Home-Assistant-Konfiguration und aktualisiert sie. Danach Home Assistant neu starten.
+  log_level:
+    name: Log-Level
+    description: Ausführlichkeit des Bridge-Logs.
+  cameras:
+    name: Kameras
+    description: Kameras, die per WebRTC (WHEP) an Alexa gehen. Die WHEP-URL ist geheim. ice_hosts ist eine kommaseparierte Liste von IPv4-Adressen.

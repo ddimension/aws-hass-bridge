@@ -1,0 +1,159 @@
+{
+  "title": "aws-hass-bridge",
+  "config": {
+    "step": {
+      "user": {
+        "title": "aws-hass-bridge",
+        "description": "Alexa-Smarthome-Anbindung der aws-hass-bridge über die WebSocket-API. Alle unterstützten Entitäten: jede Entität, die Alexa versteht, außer versteckten, deaktivierten sowie Konfigurations- und Diagnose-Entitäten (mit Zusammenführen ergibt das ein Alexa-Gerät pro Entität). Einzeln auswählen: nur die unten gewählten Entitäten. Ausgeschlossene Entitäten werden nie freigegeben.",
+        "data": {
+          "expose_mode": "Freigabe",
+          "exposed_entities": "Freigegebene Entitäten",
+          "excluded_entities": "Ausgeschlossene Entitäten",
+          "locale": "Sprache (Locale)",
+          "category_labels": "Kategorie-Labels (Label=KATEGORIE, ...)",
+          "merge_label": "Label-Name zum Zusammenführen in ein Gerät",
+          "merge_device": "Ein HA-Gerät = ein Alexa-Gerät"
+        },
+        "data_description": {
+          "exposed_entities": "Wird im Modus \"Einzeln auswählen\" verwendet.",
+          "excluded_entities": "Wird nie freigegeben, in beiden Modi.",
+          "category_labels": "Labels, die die Alexa-Anzeigekategorie festlegen, z. B. `Alexa Licht=LIGHT, Alexa Schalter=SWITCH`. Es gilt das erste Label, das eine Entität trägt.",
+          "merge_label": "Entitäten desselben HA-Geräts mit diesem Label werden zusätzliche Fähigkeiten der freigegebenen Entität dieses Geräts (ein Alexa-Gerät).",
+          "merge_device": "Alle weiteren aktiven, sichtbaren Entitäten eines HA-Geräts mit freigegebener Entität werden zusätzliche Fähigkeiten dieses Alexa-Geräts (kein weiteres Label nötig)."
+        }
+      }
+    },
+    "error": {
+      "empty_label": "Der Label-Name darf nicht leer sein.",
+      "invalid_category_format": "Format `Label=KATEGORIE`, durch Kommas getrennt.",
+      "invalid_category": "Unbekannte Alexa-Anzeigekategorie.",
+      "duplicate_label": "Ein Label ist doppelt aufgeführt.",
+      "invalid_mode": "Unbekannter Freigabemodus."
+    },
+    "abort": {
+      "single_instance_allowed": "Es ist nur eine Instanz erlaubt."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "aws-hass-bridge",
+        "description": "Was möchtest du ändern?",
+        "menu_options": {
+          "settings": "Einstellungen",
+          "accounts": "Alexa-Konten"
+        }
+      },
+      "settings": {
+        "title": "aws-hass-bridge",
+        "description": "Alexa-Smarthome-Anbindung der aws-hass-bridge über die WebSocket-API. Alle unterstützten Entitäten: jede Entität, die Alexa versteht, außer versteckten, deaktivierten sowie Konfigurations- und Diagnose-Entitäten (mit Zusammenführen ergibt das ein Alexa-Gerät pro Entität). Einzeln auswählen: nur die unten gewählten Entitäten. Ausgeschlossene Entitäten werden nie freigegeben.",
+        "data": {
+          "expose_mode": "Freigabe",
+          "exposed_entities": "Freigegebene Entitäten",
+          "excluded_entities": "Ausgeschlossene Entitäten",
+          "locale": "Sprache (Locale)",
+          "category_labels": "Kategorie-Labels (Label=KATEGORIE, ...)",
+          "merge_label": "Label-Name zum Zusammenführen in ein Gerät",
+          "merge_device": "Ein HA-Gerät = ein Alexa-Gerät"
+        },
+        "data_description": {
+          "exposed_entities": "Wird im Modus \"Einzeln auswählen\" verwendet.",
+          "excluded_entities": "Wird nie freigegeben, in beiden Modi.",
+          "category_labels": "Labels, die die Alexa-Anzeigekategorie festlegen, z. B. `Alexa Licht=LIGHT, Alexa Schalter=SWITCH`. Es gilt das erste Label, das eine Entität trägt.",
+          "merge_label": "Entitäten desselben HA-Geräts mit diesem Label werden zusätzliche Fähigkeiten der freigegebenen Entität dieses Geräts (ein Alexa-Gerät).",
+          "merge_device": "Alle weiteren aktiven, sichtbaren Entitäten eines HA-Geräts mit freigegebener Entität werden zusätzliche Fähigkeiten dieses Alexa-Geräts (kein weiteres Label nötig)."
+        }
+      },
+      "accounts": {
+        "title": "Alexa-Konten",
+        "description": "Konten, die den Skill verknüpft haben. Wähle eines, um einen HA-Benutzer zuzuordnen, zu ändern, den Zugriff zu entziehen oder es zu vergessen. ✓ = zugeordnet, … = wartet.",
+        "data": {
+          "account": "Konto"
+        }
+      },
+      "account": {
+        "title": "Konto {name}",
+        "description": "Konto {name} ({email}). Der HA-Benutzer dient nur der Zuordnung (Logbuch, Kontext); er schränkt nicht ein, welche Geräte dieses Alexa-Konto sieht. Beschränke die Geräte über Labels: nur Entitäten mit einem dieser Labels (leer = alles Freigegebene).",
+        "data": {
+          "user_id": "HA-Benutzer",
+          "labels": "Nur diese Labels (optional)",
+          "revoke": "Zugriff entziehen (zurück auf wartend)",
+          "forget": "Konto vergessen (erscheint wieder, wenn es den Skill neu verknüpft)"
+        }
+      }
+    },
+    "error": {
+      "empty_label": "Der Label-Name darf nicht leer sein.",
+      "invalid_category_format": "Format `Label=KATEGORIE`, durch Kommas getrennt.",
+      "invalid_category": "Unbekannte Alexa-Anzeigekategorie.",
+      "duplicate_label": "Ein Label ist doppelt aufgeführt.",
+      "user_required": "Wähle einen HA-Benutzer oder setze den Haken bei Entziehen.",
+      "labels_required": "Das Konto ist auf Labels beschränkt; mindestens eines wählen (zum Aufheben: entziehen und neu zuordnen).",
+      "invalid_mode": "Unbekannter Freigabemodus."
+    },
+    "abort": {
+      "no_accounts": "Noch kein Alexa-Konto hat den Skill verknüpft."
+    }
+  },
+  "issues": {
+    "new_account": {
+      "title": "Neues Alexa-Konto: {name}",
+      "fix_flow": {
+        "step": {
+          "assign": {
+            "title": "Alexa-Konto {name} zuordnen",
+            "description": "Wähle den Home-Assistant-Benutzer für {name} ({email}). Der Benutzer dient nur der Zuordnung (Logbuch, Kontext); er schränkt nicht ein, welche Geräte sichtbar sind. Um die Geräte zu beschränken, wähle Labels: nur Entitäten mit einem dieser Labels werden gezeigt; leer = alle freigegebenen Entitäten. Die Geräte erscheinen in der Alexa-App ohne neue Suche.",
+            "data": {
+              "user_id": "HA-Benutzer",
+              "labels": "Nur diese Labels (optional)"
+            }
+          }
+        },
+        "abort": {
+          "unknown_account": "Dieses Konto existiert nicht mehr."
+        }
+      }
+    },
+    "invalid_endpoints": {
+      "title": "Alexa-Geräte automatisch korrigiert",
+      "description": "{count} Alexa-Geräteproblem(e) wurden repariert oder das Gerät wurde aus der letzten Erkennung ausgelassen, damit Alexa nicht die ganze Geräteliste ablehnt:\n\n{list}\n\nDetails stehen im Home-Assistant-Log (Warnungen von aws_hass_bridge). Behebe die Ursache (Namen, Labels, Aliase), dann verschwindet diese Meldung."
+    }
+  },
+  "selector": {
+    "expose_mode": {
+      "options": {
+        "all": "Alle unterstützten Entitäten",
+        "selected": "Einzeln auswählen"
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "connection": {
+        "name": "Verbindung"
+      }
+    },
+    "button": {
+      "rediscover": {
+        "name": "An Alexa neu melden"
+      }
+    },
+    "sensor": {
+      "bridge_version": {
+        "name": "Bridge-Version"
+      },
+      "integration_version": {
+        "name": "Integrations-Version"
+      },
+      "alexa_devices": {
+        "name": "Alexa-Geräte"
+      },
+      "last_request": {
+        "name": "Letzte Alexa-Anfrage"
+      },
+      "linked_accounts": {
+        "name": "Verknüpfte Konten"
+      }
+    }
+  }
+}

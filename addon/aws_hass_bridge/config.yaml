@@ -1,0 +1,48 @@
+name: "AWS Hass Bridge"
+version: "0.0.0" # placeholder, replaced by `make addon`
+slug: aws_hass_bridge
+description: "Alexa Smart Home for Home Assistant through your own AWS skill"
+url: https://github.com/ddimension/aws-hass-bridge
+arch:
+  - amd64
+  - aarch64
+startup: application
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:amazon-alexa
+panel_title: Alexa Bridge
+boot: auto
+init: false
+homeassistant_api: true
+hassio_api: false
+map:
+  - type: homeassistant_config
+    read_only: false
+    path: /homeassistant
+  - type: addon_config
+    read_only: false
+    path: /config
+options:
+  thing: ""
+  iot_endpoint: ""
+  deny: []
+  install_integration: true
+  log_level: info
+  cameras: []
+schema:
+  thing: str
+  iot_endpoint: str
+  deny:
+    - str
+  install_integration: bool
+  log_level: list(error|warn|info|debug)
+  cameras:
+    - id: str
+      name: str
+      whep: password
+      whep_auth: password?
+      description: str?
+      ha_entity: str?
+      attach_to: str?
+      ice_hosts: str?
+      two_way_audio: bool?

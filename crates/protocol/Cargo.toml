@@ -1,0 +1,14 @@
+[package]
+name = "ahb-protocol"
+description = "Wire protocol (v1) shared by the aws-hass-bridge bridge and Lambda"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+sha2.workspace = true
+hex.workspace = true

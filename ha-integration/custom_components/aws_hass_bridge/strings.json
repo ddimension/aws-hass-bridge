@@ -1,0 +1,159 @@
+{
+  "title": "aws-hass-bridge",
+  "config": {
+    "step": {
+      "user": {
+        "title": "aws-hass-bridge",
+        "description": "Alexa smart-home handling for the aws-hass-bridge over the WebSocket API. All supported entities: every entity Alexa can handle, except hidden, disabled, configuration and diagnostic entities (with merging this gives one Alexa device per entity). Select individually: only the entities chosen below. Excluded entities are never exposed.",
+        "data": {
+          "expose_mode": "Exposure",
+          "exposed_entities": "Exposed entities",
+          "excluded_entities": "Excluded entities",
+          "locale": "Locale",
+          "category_labels": "Category labels (Label=CATEGORY, ...)",
+          "merge_label": "Label name for merging into a device",
+          "merge_device": "One HA device = one Alexa device"
+        },
+        "data_description": {
+          "exposed_entities": "Used in the mode \"Select individually\".",
+          "excluded_entities": "Never exposed, in both modes.",
+          "category_labels": "Labels that set the Alexa display category, e.g. `Alexa Licht=LIGHT, Alexa Schalter=SWITCH`. The first label an entity carries wins.",
+          "merge_label": "Entities of the same HA device that carry this label become extra capabilities of the exposed entity of that device (one Alexa device).",
+          "merge_device": "All other enabled, visible entities of an HA device whose entity is exposed become extra capabilities of that Alexa device (no extra label needed)."
+        }
+      }
+    },
+    "error": {
+      "empty_label": "The label name must not be empty.",
+      "invalid_category_format": "Use the form `Label=CATEGORY`, separated by commas.",
+      "invalid_category": "Unknown Alexa display category.",
+      "duplicate_label": "A label is listed twice.",
+      "invalid_mode": "Unknown exposure mode."
+    },
+    "abort": {
+      "single_instance_allowed": "Only one instance is allowed."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "aws-hass-bridge",
+        "description": "What do you want to change?",
+        "menu_options": {
+          "settings": "Settings",
+          "accounts": "Alexa accounts"
+        }
+      },
+      "settings": {
+        "title": "aws-hass-bridge",
+        "description": "Alexa smart-home handling for the aws-hass-bridge over the WebSocket API. All supported entities: every entity Alexa can handle, except hidden, disabled, configuration and diagnostic entities (with merging this gives one Alexa device per entity). Select individually: only the entities chosen below. Excluded entities are never exposed.",
+        "data": {
+          "expose_mode": "Exposure",
+          "exposed_entities": "Exposed entities",
+          "excluded_entities": "Excluded entities",
+          "locale": "Locale",
+          "category_labels": "Category labels (Label=CATEGORY, ...)",
+          "merge_label": "Label name for merging into a device",
+          "merge_device": "One HA device = one Alexa device"
+        },
+        "data_description": {
+          "exposed_entities": "Used in the mode \"Select individually\".",
+          "excluded_entities": "Never exposed, in both modes.",
+          "category_labels": "Labels that set the Alexa display category, e.g. `Alexa Licht=LIGHT, Alexa Schalter=SWITCH`. The first label an entity carries wins.",
+          "merge_label": "Entities of the same HA device that carry this label become extra capabilities of the exposed entity of that device (one Alexa device).",
+          "merge_device": "All other enabled, visible entities of an HA device whose entity is exposed become extra capabilities of that Alexa device (no extra label needed)."
+        }
+      },
+      "accounts": {
+        "title": "Alexa accounts",
+        "description": "Accounts that linked the skill. Pick one to assign an HA user, change it, revoke it or forget it. ✓ = assigned, … = waiting.",
+        "data": {
+          "account": "Account"
+        }
+      },
+      "account": {
+        "title": "Account {name}",
+        "description": "Account {name} ({email}). The HA user is only used for attribution (logbook, context); it does not limit which devices this Alexa account sees. Restrict the devices with labels: only entities with one of these labels (empty = everything exposed).",
+        "data": {
+          "user_id": "HA user",
+          "labels": "Only these labels (optional)",
+          "revoke": "Revoke access (back to pending)",
+          "forget": "Forget this account (it appears again when it links the skill anew)"
+        }
+      }
+    },
+    "error": {
+      "empty_label": "The label name must not be empty.",
+      "invalid_category_format": "Use the form `Label=CATEGORY`, separated by commas.",
+      "invalid_category": "Unknown Alexa display category.",
+      "duplicate_label": "A label is listed twice.",
+      "user_required": "Select an HA user or tick revoke.",
+      "labels_required": "The account is restricted to labels; select at least one (to lift the restriction revoke and assign again).",
+      "invalid_mode": "Unknown exposure mode."
+    },
+    "abort": {
+      "no_accounts": "No Alexa account has linked the skill yet."
+    }
+  },
+  "issues": {
+    "new_account": {
+      "title": "New Alexa account: {name}",
+      "fix_flow": {
+        "step": {
+          "assign": {
+            "title": "Assign Alexa account {name}",
+            "description": "Pick the Home Assistant user for {name} ({email}). The user is only used for attribution (logbook, context); it does not limit which devices are visible. To restrict the devices, choose labels: only entities with one of these labels are shown; leave empty for all exposed entities. Devices appear in the Alexa app without a new search.",
+            "data": {
+              "user_id": "HA user",
+              "labels": "Only these labels (optional)"
+            }
+          }
+        },
+        "abort": {
+          "unknown_account": "This account no longer exists."
+        }
+      }
+    },
+    "invalid_endpoints": {
+      "title": "Alexa devices corrected automatically",
+      "description": "{count} Alexa device problem(s) were repaired or the device was left out of the last discovery, so Alexa does not reject the whole device list:\n\n{list}\n\nThe details are in the Home Assistant log (warnings of aws_hass_bridge). Fix the cause (names, labels, aliases) to make this message disappear."
+    }
+  },
+  "selector": {
+    "expose_mode": {
+      "options": {
+        "all": "All supported entities",
+        "selected": "Select individually"
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "connection": {
+        "name": "Connection"
+      }
+    },
+    "button": {
+      "rediscover": {
+        "name": "Re-announce to Alexa"
+      }
+    },
+    "sensor": {
+      "bridge_version": {
+        "name": "Bridge version"
+      },
+      "integration_version": {
+        "name": "Integration version"
+      },
+      "alexa_devices": {
+        "name": "Alexa devices"
+      },
+      "last_request": {
+        "name": "Last Alexa request"
+      },
+      "linked_accounts": {
+        "name": "Linked accounts"
+      }
+    }
+  }
+}
