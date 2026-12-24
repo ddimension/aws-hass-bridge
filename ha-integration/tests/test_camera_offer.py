@@ -76,8 +76,7 @@ class Insert(unittest.TestCase):
         self.assertIn("a=candidate:1 1 udp 1 192.0.2.1 5000 typ host\r\n", v)
         self.assertNotIn("192.0.2.2", v)
         self.assertIn("a=candidate:2 1 udp 1 192.0.2.2 5001 typ host\r\n", a)
-        self.assertEqual(v.count("a=end-of-candidates"), 1)
-        self.assertEqual(a.count("a=end-of-candidates"), 1)
+        self.assertNotIn("a=end-of-candidates", out)
 
     def test_no_index_goes_to_first_and_dups_skipped(self):
         x = ("candidate:1 1 udp 1 192.0.2.1 5000 typ host", None, None)
@@ -86,7 +85,7 @@ class Insert(unittest.TestCase):
         self.assertLess(out.index("192.0.2.1"), out.index("m=audio"))
         again = c.insert_candidates(out, [x])  # idempotent
         self.assertEqual(again.count("192.0.2.1"), 1)
-        self.assertEqual(again.count("a=end-of-candidates"), 2)
+        self.assertEqual(again, out)
 
     def test_no_media(self):
         with self.assertRaises(c.CameraOfferError):
@@ -96,6 +95,12 @@ class Insert(unittest.TestCase):
 class Negotiate(unittest.TestCase):
     def run_neg(self, camera, gather_ms=100):
         return asyncio.run(c.negotiate(camera, "OFFER", "sid", gather_ms))
+
+    def test_answer_with_inline_candidates_is_returned_unchanged(self):
+        inline = ANSWER.replace("a=mid:0\r\n", "a=mid:0\r\na=candidate:9 1 udp 1 192.0.2.9 8555 typ host\r\n")
+        cam = FakeCamera([(0.0, answer(inline)), (0.01, cand("candidate:9 1 udp 2 192.0.2.9 8555 typ host ufrag x generation 0"))])
+        out = asyncio.run(c.negotiate(cam, "offer", "s1", 1500))
+        self.assertEqual(out, inline)
 
     def test_answer_plus_trickled(self):
         cam = FakeCamera(

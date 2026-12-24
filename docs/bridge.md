@@ -168,9 +168,10 @@ ha_entity = "camera.gardencam_main"
 ice_hosts = ["192.0.2.8"]
 ```
 The bridge sends `aws_hass_bridge/camera_offer` (`entity_id`, `offer`, `gather_ms` = 1500) to the integration, which
-hands the offer to the camera entity's WebRTC API (`Camera.async_handle_async_webrtc_offer`), collects the ICE
-candidates HA trickles after the answer for `gather_ms` and returns one SDP answer with them merged in
-(`a=candidate` plus `a=end-of-candidates` per m-section). `SessionDisconnected` sends `camera_close`. The bridge also sends `budget_ms` = 2700: HA stops
+hands the offer to the camera entity's WebRTC API (`Camera.async_handle_async_webrtc_offer`) and returns the answer.
+go2rtc puts its candidates into the answer; that answer is returned unchanged, because Alexa did not accept it with
+the trickled duplicates (extra `ufrag`/`generation` fields, STUN results) and `a=end-of-candidates` added. Only an
+answer without candidates gets the ones HA trickles within `gather_ms` merged in (no `a=end-of-candidates`). `SessionDisconnected` sends `camera_close`. The bridge also sends `budget_ms` = 2700: HA stops
 there (no answer: it closes the session itself), gathering ends after 300 ms without a new candidate, after `gather_ms`
 or at the budget. The bridge call times out after 3.0 s (Lambda limit 4 s); failure: `ENDPOINT_UNREACHABLE`. HA error
 texts are fixed ("camera offer failed", ...), details only at HA debug level. Sessions are closed when the bridge sends

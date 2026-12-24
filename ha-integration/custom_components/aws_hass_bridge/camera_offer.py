@@ -60,7 +60,7 @@ def _norm_candidate(raw: Any) -> str | None:
 
 
 def insert_candidates(answer: str, candidates: list[tuple[str, int | None, str | None]]) -> str:
-    """Merge `(candidate, sdp_m_line_index, sdp_mid)` into the answer, one `a=end-of-candidates` per m-section.
+    """Merge `(candidate, sdp_m_line_index, sdp_mid)` into the answer (no `a=end-of-candidates` is added).
 
     The target section is the m-line index, else the one with that `a=mid`, else the first. Duplicates (also
     ones already in the SDP) are skipped. Output has CRLF line endings."""
@@ -95,8 +95,7 @@ def insert_candidates(answer: str, candidates: list[tuple[str, int | None, str |
         extra[target].append(line)
     out = list(head)
     for section, add in zip(sections, extra, strict=True):
-        body = [ln for ln in section if ln != "a=end-of-candidates"]
-        out.extend(body + add + ["a=end-of-candidates"])
+        out.extend(section + add)
     return "\r\n".join(out) + "\r\n"
 
 
@@ -123,10 +122,12 @@ async def negotiate(
     budget_ms: int = DEFAULT_BUDGET_MS,
     idle_ms: int = IDLE_MS,
 ) -> str:
-    """Run the offer through `camera` and return the answer with all gathered candidates merged in.
+    """Run the offer through `camera` and return the answer; if it carries no candidates, the gathered ones
+    are merged in.
 
     Total time is capped by `budget_ms` (the bridge has given up after that): no answer by then closes the
-    session and raises. After the answer, candidates are gathered until `gather_ms` passed, `idle_ms` went by
+    session and raises. An answer with inline candidates is returned at once. Otherwise, after the answer,
+    candidates are gathered until `gather_ms` passed, `idle_ms` went by
     without news, or the budget is used up (a late answer leaves less gather time). An error after a valid
     answer keeps the answer. On failure the session is closed and CameraOfferError (fixed text) raised."""
     queue: asyncio.Queue[Any] = asyncio.Queue()
@@ -182,6 +183,10 @@ async def negotiate(
                 answer = data.get("answer")
                 if not isinstance(answer, str) or not answer.strip():
                     raise CameraOfferError(MSG_WEBRTC)
+                if "a=candidate:" in answer:
+                    # go2rtc puts its candidates into the answer; the trickled ones repeat them with
+                    # extra fields plus STUN results. Alexa wants the answer like WHEP returns it.
+                    return "\r\n".join(_lines(answer)) + "\r\n"
                 gather_end = min(budget_end, last + gather_ms / 1000)
             elif kind == "candidate":
                 cand = _candidate_fields(data.get("candidate"))
