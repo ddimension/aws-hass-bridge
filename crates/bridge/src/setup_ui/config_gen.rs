@@ -35,7 +35,7 @@ fn camera(c: &Value) -> Table {
     if let Some(a) = c["whep_auth"].as_str().filter(|a| !a.is_empty()) {
         t.insert("whep_auth".into(), s(a));
     }
-    for k in ["description", "ha_entity", "attach_to"] {
+    for k in ["description", "ha_entity", "attach_to", "audio_codec"] {
         if !str_of(c, k).is_empty() {
             t.insert(k.into(), s(str_of(c, k)));
         }

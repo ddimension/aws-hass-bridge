@@ -69,6 +69,10 @@ pub struct CameraConfig {
     pub ice_hosts: Vec<String>,
     #[serde(default)]
     pub two_way_audio: bool,
+    /// Audio codec of the media server's stream (e.g. "PCMU", "opus"): moved to the front of the
+    /// offer's audio payload list, so the server answers with it (go2rtc keeps the offer order).
+    #[serde(default)]
+    pub audio_codec: Option<String>,
     /// HA camera entity of this camera. The video is attached to the Alexa device of that entity's
     /// HA device (cookie `ahb_device` = HA device id) if one of its entities is exposed.
     #[serde(default)]

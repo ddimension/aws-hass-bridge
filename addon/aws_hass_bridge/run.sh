@@ -132,6 +132,7 @@ camera_blocks() {
       (if (.ice_hosts // "") != "" then
         "ice_hosts = [\(.ice_hosts | split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(. != "")) | map(s) | join(", "))]"
        else empty end),
+      (if (.audio_codec // "") != "" then "audio_codec = \(.audio_codec | s)" else empty end),
       (if .two_way_audio == true then "two_way_audio = true" else empty end))
   ' "$OPTIONS"
 }

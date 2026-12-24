@@ -46,7 +46,7 @@ itself. Without `config.toml` and without these options it only runs the web UI.
 | `deny` | Entity ids that are never exposed |
 | `install_integration` | Copy/update the custom integration into `/config/custom_components` (default on) |
 | `log_level` | `error`, `warn`, `info`, `debug` |
-| `cameras` | Cameras exposed to Alexa via WebRTC: `id`, `name`, then either `whep` (secret URL) or, without `whep`, `ha_entity` (source "ha": the HA camera through HA's go2rtc, built in or external via `go2rtc: url:`; the Echos must reach the go2rtc WebRTC port, `ice_hosts` filters candidates), optional `whep_auth` (secret `user:password`, HTTP Basic auth for e.g. go2rtc), `description`, `ha_entity`, `attach_to`, `ice_hosts` (comma separated IPv4), `two_way_audio` |
+| `cameras` | Cameras exposed to Alexa via WebRTC: `id`, `name`, then either `whep` (secret URL) or, without `whep`, `ha_entity` (source "ha": the HA camera through HA's go2rtc, built in or external via `go2rtc: url:`; the Echos must reach the go2rtc WebRTC port, `ice_hosts` filters candidates), optional `whep_auth` (secret `user:password`, HTTP Basic auth for e.g. go2rtc), `description`, `ha_entity`, `attach_to`, `ice_hosts` (comma separated IPv4), `two_way_audio` (talkback; the offer stays sendrecv), `audio_codec` (audio codec of the stream, e.g. `PCMU`, put first in the offer) |
 
 Which entities are exposed and which Alexa accounts see them is configured in the integration, not here.
 

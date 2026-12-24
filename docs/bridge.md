@@ -145,7 +145,8 @@ answers their directives itself. The video comes from a WHEP server (`whep`) or 
 | `description` | `Camera via aws-hass-bridge` | Alexa description. |
 | `callers` | all callers | Callers who see the camera: config callers or linked accounts `acct-<12 hex>` (docs/linking.md); other names are rejected. |
 | `ice_hosts` | `[]` | IPv4 host candidates to keep in the SDP answer. Empty: keep all host candidates except loopback and link-local. |
-| `two_way_audio` | `false` | `isFullDuplexAudioSupported`. |
+| `two_way_audio` | `false` | `isFullDuplexAudioSupported`. Off: the bridge turns `a=sendrecv` in the offer's audio/video sections into `a=recvonly` before sending it to the media server (go2rtc 1.11 answers a sendrecv offer in the offer's codec order, Opus first, and then sends no audio when its track is PCMU). On: the offer stays sendrecv (talkback); set `audio_codec` then. |
+| `audio_codec` | none | Codec of the stream's audio (`"PCMU"`, `"opus"`, ...): its payload types move to the front of the offer's `m=audio` list, so the media server answers with it. Needed with `two_way_audio` when the stream's audio is not Opus. |
 
 The endpoint (display category `CAMERA`, `Alexa.RTCSessionController`, `Alexa.EndpointHealth`) is
 part of the discovery message and its hash, so config changes reach Alexa as AddOrUpdate/DeleteReport.

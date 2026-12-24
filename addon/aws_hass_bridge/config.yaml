@@ -46,3 +46,4 @@ schema:
       attach_to: str?
       ice_hosts: str?
       two_way_audio: bool?
+      audio_codec: str?

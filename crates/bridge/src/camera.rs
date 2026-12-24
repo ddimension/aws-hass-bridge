@@ -188,6 +188,69 @@ pub fn state_report(endpoint_id: &str, now_ms: u64) -> Value {
     })
 }
 
+/// The offer with `a=sendrecv` turned into `a=recvonly` in audio and video sections (we only receive
+/// from the media server; Alexa accepts a `sendonly` answer). Line endings are preserved.
+pub fn receive_only(sdp: &str) -> String {
+    let mut media = false;
+    let mut out = String::with_capacity(sdp.len());
+    for line in sdp.split_inclusive('\n') {
+        let text = line.trim_end_matches(['\r', '\n']);
+        if let Some(m) = text.strip_prefix("m=") {
+            media = m.starts_with("audio") || m.starts_with("video");
+        }
+        if media && text.trim_end() == "a=sendrecv" {
+            out.push_str("a=recvonly");
+            out.push_str(&line[text.len()..]);
+        } else {
+            out.push_str(line);
+        }
+    }
+    out
+}
+
+/// The offer with the payload types of `codec` (case-insensitive rtpmap name) moved to the front of
+/// the `m=audio` format list, order otherwise kept. Unchanged if the codec is not offered.
+pub fn prefer_audio_codec(sdp: &str, codec: &str) -> String {
+    let lines: Vec<&str> = sdp.split_inclusive('\n').collect();
+    let text = |l: &str| l.trim_end_matches(['\r', '\n']).to_string();
+    let mut out = String::with_capacity(sdp.len());
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
+        let t = text(line);
+        if !t.starts_with("m=audio ") {
+            out.push_str(line);
+            i += 1;
+            continue;
+        }
+        let end = (i + 1..lines.len()).find(|&j| lines[j].starts_with("m=")).unwrap_or(lines.len());
+        let wanted: Vec<String> = lines[i + 1..end]
+            .iter()
+            .filter_map(|l| {
+                let t = text(l);
+                let (pt, rest) = t.strip_prefix("a=rtpmap:")?.split_once(' ')?;
+                let name = rest.trim_start().split('/').next()?;
+                name.eq_ignore_ascii_case(codec).then(|| pt.to_string())
+            })
+            .collect();
+        let parts: Vec<&str> = t.split(' ').collect();
+        if parts.len() > 3 && !wanted.is_empty() {
+            let (head, fmts) = parts.split_at(3);
+            let mut order: Vec<&str> = fmts.iter().copied().filter(|f| wanted.iter().any(|w| w == f)).collect();
+            order.extend(fmts.iter().copied().filter(|f| !wanted.iter().any(|w| w == f)));
+            out.push_str(&[head.join(" "), order.join(" ")].join(" "));
+            out.push_str(&line[t.len()..]);
+        } else {
+            out.push_str(line);
+        }
+        for l in &lines[i + 1..end] {
+            out.push_str(l);
+        }
+        i = end;
+    }
+    out
+}
+
 /// Drops candidates Alexa cannot use from an SDP answer. Line endings are preserved.
 /// Removed: IPv6 candidates; host candidates whose IP is not in `ice_hosts` (if `ice_hosts` is
 /// empty: loopback and link-local ones, and host names such as mDNS). srflx/relay IPv4 are kept.
@@ -492,6 +555,18 @@ pub async fn handle_directive(
             old.extend(sessions.take(session)); // Alexa reuses a session id: end the previous one first
             end_old(cam, whep, ha, old).await;
             info!(camera = %cam.id, offer_len = offer.len(), "camera offer");
+            // Alexa offers sendrecv; go2rtc then keeps the offer's codec order (Opus first) and sends
+            // no audio when its track is PCMU. Without talkback the media server only has to send.
+            let offer = match cam.audio_codec.as_deref() {
+                Some(codec) => prefer_audio_codec(offer, codec),
+                None => offer.to_string(),
+            };
+            let offer = if cam.two_way_audio {
+                offer
+            } else {
+                receive_only(&offer)
+            };
+            let offer = offer.as_str();
             let (raw, session_ref) = match cam.source() {
                 Some(CameraSource::Whep(url, auth)) => {
                     let answer = whep
@@ -871,6 +946,33 @@ two_way_audio = true
             .filter_map(|l| l.chars().nth("a=candidate:".len()))
             .collect();
         assert_eq!(ids, ['1', '2', '6', '7']);
+    }
+
+    #[test]
+    fn prefer_audio_codec_moves_payloads_to_front() {
+        let sdp = "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111 0 8\r\na=rtpmap:111 opus/48000/2\r\n\
+                   a=rtpmap:0 PCMU/8000\r\na=rtpmap:8 PCMA/8000\r\nm=video 9 UDP/TLS/RTP/SAVPF 96 0\r\na=rtpmap:96 H264/90000\r\n";
+        let out = prefer_audio_codec(sdp, "pcmu");
+        assert!(out.contains("m=audio 9 UDP/TLS/RTP/SAVPF 0 111 8\r\n"), "{out}");
+        assert!(out.contains("m=video 9 UDP/TLS/RTP/SAVPF 96 0\r\n"), "{out}");
+        assert_eq!(out.len(), sdp.len());
+        assert_eq!(prefer_audio_codec(sdp, "G722"), sdp);
+        assert_eq!(prefer_audio_codec(sdp, "opus"), sdp);
+        assert_eq!(prefer_audio_codec("m=audio 9 X 111 0\na=rtpmap:0 PCMU/8000", "PCMU"), "m=audio 9 X 0 111\na=rtpmap:0 PCMU/8000");
+    }
+
+    #[test]
+    fn receive_only_rewrites_media_sections_only() {
+        let sdp = "v=0\r\na=sendrecv\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111 0\r\na=sendrecv\r\n\
+                   m=video 9 UDP/TLS/RTP/SAVPF 96\r\na=sendrecv\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=sendrecv\r\n";
+        let out = receive_only(sdp);
+        assert_eq!(
+            out,
+            "v=0\r\na=sendrecv\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111 0\r\na=recvonly\r\n\
+             m=video 9 UDP/TLS/RTP/SAVPF 96\r\na=recvonly\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=sendrecv\r\n"
+        );
+        assert_eq!(receive_only("m=audio 9 X 0\na=sendrecv\na=recvonly\n"), "m=audio 9 X 0\na=recvonly\na=recvonly\n");
+        assert_eq!(receive_only("m=audio 9 X 0\na=sendrecv"), "m=audio 9 X 0\na=recvonly");
     }
 
     #[test]
