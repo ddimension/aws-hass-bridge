@@ -19,14 +19,14 @@ whole AWS side and the Alexa skill in your own accounts, no OpenTofu or AWS CLI 
    "AWS Hass Bridge" integration in Home Assistant (restart HA once if the add-on installed it).
 
 AWS keys and Amazon secrets stay in the UI's memory (forgotten after 30 minutes without activity) and are never
-written to disk. The pages "Status" (checks AWS, skill and bridge) and "Alles entfernen" (removes skill and AWS
+written to disk. The pages "Status" (checks AWS, skill and bridge) and "Remove everything" (removes skill and AWS
 resources, then the local files) need the AWS key again. The wizard writes `setup.json`, `setup.ui.json`,
 `setup.updater.key` (an IAM user that may only update this Lambda), `cert.pem`, `key.pem` and `config.toml` to the app
 config folder; on every start the add-on updates the Lambda code with that updater key if the add-on brought a newer one.
 
 If the config folder has a `config.toml` or the options `thing` and `iot_endpoint` are set, but there is no `setup.json` (set up
-with OpenTofu or by hand), the UI shows "Extern eingerichtet" and offers only the check (doctor, without the IoT connection
-test, so it never disconnects the running bridge). The wizard and the removal are off. After "Alles entfernen" stop or
+with OpenTofu or by hand), the UI shows "Set up externally" and offers only the check (doctor, without the IoT connection
+test, so it never disconnects the running bridge). The wizard and the removal are off. After "Remove everything" stop or
 restart the add-on.
 
 ## Alternative: AWS side created elsewhere

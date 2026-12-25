@@ -13,18 +13,18 @@ Environment overrides in the bridge (used by the add-on, usable elsewhere): `AHB
 
 The add-on runs `aws-hass-bridge setup-ui --conf-dir /config --listen 0.0.0.0:8099` next to the bridge; Home Assistant shows
 it as the sidebar panel "Alexa Bridge" (`ingress: true`, port 8099). It is a small hand-written HTTP server (GET and
-form POST, 64 KiB body limit, `Connection: close`, no JavaScript), German texts, links relative to `X-Ingress-Path`.
+form POST, 64 KiB body limit, `Connection: close`, no JavaScript), English texts, links relative to `X-Ingress-Path`.
 Only the Supervisor's ingress proxy (172.30.32.2) and 127.0.0.1 may connect. Every form carries a random per-process CSRF token (hidden field `csrf`, constant-time compare); a POST without it gets 403. Bodies may be `Transfer-Encoding: chunked` (as the ingress proxy sends them) or have a plain `Content-Length`; ambiguous framing (both headers, duplicates, other encodings) is rejected. With `RUST_LOG=debug` the header names of every POST are logged (to verify behind real ingress).
 
-* Pages: Einrichtung (steps 1-5, see `docs/aws-setup.md` and `docs/skill-setup.md` for what they run), Status, Alles entfernen.
+* Pages: Setup (steps 1-5, see `docs/aws-setup.md` and `docs/skill-setup.md` for what they run), Status, Remove everything.
 * The UI never does the work itself: each step runs this binary as a child process (`keygen`, `aws-setup apply|status|destroy`,
   `skill login|apply|status|delete`, `doctor`) with an empty environment plus the needed credentials
   (`AWS_*`, `AHB_LWA_CLIENT_SECRET`, never argv), and shows its output. One job at a time; output is scrubbed of known secrets.
-* Secrets (AWS key, LWA client secret) are in memory only, cleared after 30 minutes idle, after "Alles entfernen" starts, or by
-  "Zugangsdaten vergessen". Non-secret progress is in `/config/setup.ui.json`; the AWS state is `/config/setup.json`.
-* "Fertig" writes `/config/config.toml` (thing, endpoint, cert/key in `/config`, `[ha]` Supervisor access, the add-on options
+* Secrets (AWS key, LWA client secret) are in memory only, cleared after 30 minutes idle, after "Remove everything" starts, or by
+  "Forget credentials held in memory". Non-secret progress is in `/config/setup.ui.json`; the AWS state is `/config/setup.json`.
+* "Done" (step 5) writes `/config/config.toml` (thing, endpoint, cert/key in `/config`, `[ha]` Supervisor access, the add-on options
   `deny` and `cameras` copied once).
-* `config.toml` or the add-on options `thing` + `iot_endpoint` without `setup.json` = "extern eingerichtet": only doctor is offered, wizard and removal are off. The UI's doctor runs with `--skip-mqtt` (a second IoT connection with the thing's client id would disconnect the running bridge); it shows `binary_sensor.aws_bridge` instead.
+* `config.toml` or the add-on options `thing` + `iot_endpoint` without `setup.json` = "Set up externally": only doctor is offered, wizard and removal are off. The UI's doctor runs with `--skip-mqtt` (a second IoT connection with the thing's client id would disconnect the running bridge); it shows `binary_sensor.aws_bridge` instead.
 * `run.sh` always starts the UI, in its own restart loop (a UI crash never stops the bridge). It then waits (never exits) until
   there is a configuration (`config.toml` or the options `thing` + `iot_endpoint`) plus `key.pem` and `cert.pem`, and starts the
   bridge by itself; a missing certificate only logs a message. The add-on lives as long as the bridge: when the bridge exits,
@@ -33,7 +33,7 @@ Only the Supervisor's ingress proxy (172.30.32.2) and 127.0.0.1 may connect. Eve
   failure is only a warning. `make lambda` builds a reproducible zip, so the deployed code only changes when the bootstrap does.
 * Credentials, the one-time redirect URL and beta tester e-mails reach the child processes through their environment
   (`AHB_LWA_REDIRECT_URL`, `AHB_BETA_TESTERS`, comma separated; the CLI flags still win), not through argv.
-* After "Alles entfernen" the bridge keeps running with deleted credentials: stop or restart the add-on.
+* After "Remove everything" the bridge keeps running with deleted credentials: stop or restart the add-on.
 
 Try it without Home Assistant: `aws-hass-bridge setup-ui --conf-dir ./conf --listen 127.0.0.1:8099 --lambda-zip dist/lambda.zip`
 and open http://127.0.0.1:8099/ (a non-local peer gets 403). Source: `crates/bridge/src/setup_ui/`.

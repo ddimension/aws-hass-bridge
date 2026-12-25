@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.3.1.0.11.1
+- Setup UI in English.
+
 ## 0.3.0.0.11.1
 - Prebuilt images for amd64 and aarch64 on ghcr.io: the add-on installs from the repository URL.
 - Cameras: the offer goes to the media server as receive-only; new option `audio_codec` (use `opus`: the Alexa app played no PCMU audio). `two_way_audio` keeps the offer sendrecv for talkback.

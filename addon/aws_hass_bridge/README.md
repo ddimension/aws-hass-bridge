@@ -27,7 +27,6 @@ them fast and makes the Alexa app show changes immediately.
 - Sidebar panel **"Alexa Bridge"** with a step-by-step wizard. It creates the whole AWS side and the Alexa skill
   with account linking for you: no OpenTofu, no AWS CLI, no skill JSON to paste. By hand: a Login with Amazon
   security profile in the developer console, and one Amazon login whose redirect address you paste back.
-  The wizard texts are German for now.
 - Your AWS admin key is used only in memory during setup and is never written to disk. For later Lambda updates
   the wizard creates an IAM user that may update this one Lambda and nothing else.
 - Lambda code updates arrive automatically with app updates (for setups made with the wizard).

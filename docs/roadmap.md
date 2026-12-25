@@ -131,7 +131,7 @@ Decided 2026-12-09: catalog sources = **Snapcast streams** and a **fixed list** 
    for users with Supervisor. Note: options (IoT key, camera URLs) end up unencrypted in `/data/options.json` and in
    HA backups. **Implemented (local add-on), public repository open.** See `docs/addon.md`.
 2. **HA integration via HACS**, or copied in by the add-on on start (with an update notice). **Implemented (local add-on copies it and notifies), public repository open.**
-3. **Setup wizard** (planned 2026-12-20, add-on ingress panel "Einrichtung", served by the bridge itself). **Status: parts A (`aws-setup`, `docs/aws-setup.md`), B (`skill`, `docs/skill-setup.md`) and C (`setup-ui`, ingress panel, `docs/addon.md`) are implemented and unit-tested; nothing has run against real AWS/Amazon or inside a real Supervisor yet.** Open: live test with a throwaway name, the region choice from the Alexa marketplace (the UI offers eu-west-1/us-east-1/us-west-2), a public add-on repository.
+3. **Setup wizard** (planned 2026-12-20, add-on ingress panel "Setup", served by the bridge itself). **Status: parts A (`aws-setup`, `docs/aws-setup.md`), B (`skill`, `docs/skill-setup.md`) and C (`setup-ui`, ingress panel, `docs/addon.md`) are implemented and unit-tested; nothing has run against real AWS/Amazon or inside a real Supervisor yet.** Open: live test with a throwaway name, the region choice from the Alexa marketplace (the UI offers eu-west-1/us-east-1/us-west-2), a public add-on repository.
    - Steps, each idempotent and re-runnable; created resource ids in `setup.json` in the add-on config folder:
      1. Amazon developer account + Login-with-Amazon security profile: manual, with instructions; client id/secret entered in the wizard.
      2. AWS access: the user creates an access key with a least-privilege bootstrap policy shown by the wizard.
@@ -142,11 +142,11 @@ Decided 2026-12-09: catalog sources = **Snapcast streams** and a **fixed list** 
      4. **Update user**: the wizard creates an IAM user that may only update this Lambda (UpdateFunctionCode,
         PublishVersion, UpdateAlias); its key is stored in the add-on config folder (lands in HA backups) and the add-on
         updates the Lambda automatically after an add-on update.
-     5. "Alexa-Skill anlegen": SMAPI login (LWA authorization code; the user pastes the redirect URL back, no callback
+     5. "Create the Alexa skill": SMAPI login (LWA authorization code; the user pastes the redirect URL back, no callback
         into HA), then skill package import (manifest, icons), account linking, messaging client -> SSM
         (port of `scripts/smapi.sh` / `smapi-create-skill.sh` to Rust).
      6. Start the bridge; the user enables the skill in the Alexa app; the repair "Neues Alexa-Konto" assigns it.
-   - Also: page "Prüfen" (doctor), button "Alles entfernen" (teardown of everything in `setup.json`).
+   - Also: page "Check" (doctor), button "Remove everything" (teardown of everything in `setup.json`).
    - Tech: in the bridge (Rust), AWS calls signed with the small `aws-sigv4` crate + reqwest (no AWS SDK), plain HTML page.
      OpenTofu stays the path for advanced users and for our own setup; wizard-created resources are not in tofu state.
    - Effort: AWS client + resources 2 d, SMAPI in Rust 1–1.5 d, Lambda update 0.5 d, page 1 d, teardown/doctor/docs 0.5–1 d.

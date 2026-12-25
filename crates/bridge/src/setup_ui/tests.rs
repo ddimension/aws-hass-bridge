@@ -459,7 +459,7 @@ async fn secrets_are_never_rendered_or_stored() {
             assert!(!t.contains(s), "{p} shows a secret");
         }
     }
-    assert!(text(&route(&a, &get("/aws")).await).contains("im Arbeitsspeicher"));
+    assert!(text(&route(&a, &get("/aws")).await).contains("held in memory"));
     // nothing secret on disk
     for e in std::fs::read_dir(&conf).unwrap() {
         let t = std::fs::read_to_string(e.unwrap().path()).unwrap_or_default();
@@ -501,7 +501,7 @@ async fn aws_step_checks_its_inputs() {
     ];
     // no LWA client id yet
     let t = text(&route(&a, &post("/aws", &ok)).await);
-    assert!(t.contains("Schritt 1"));
+    assert!(t.contains("step 1"));
     route(
         &a,
         &post(
@@ -531,7 +531,7 @@ async fn aws_step_checks_its_inputs() {
         ),
     )
     .await;
-    assert!(text(&r).contains("ungültig"));
+    assert!(text(&r).contains("invalid"));
 }
 
 #[tokio::test]
@@ -555,7 +555,7 @@ async fn only_one_job_at_a_time() {
     let second = route(&a, &post("/aws", &f)).await;
     // either still running (message) or already finished (new job): never two at once
     if second.status == 200 {
-        assert!(text(&second).contains("läuft bereits"));
+        assert!(text(&second).contains("already running"));
     }
     finish_job(&a).await;
 }
@@ -662,7 +662,7 @@ async fn skill_needs_login_first() {
         ("aws_secret", AWS_SECRET),
     ];
     let t = text(&route(&a, &post("/skill", &f)).await);
-    assert!(t.contains("Zuerst die Schritte 2 und 3"));
+    assert!(t.contains("Complete steps 2 and 3"));
     assert!(a.job.lock().unwrap().is_none());
 }
 
@@ -672,10 +672,10 @@ async fn externally_configured_mode() {
     std::fs::write(conf.join("config.toml"), "thing = \"x\"\n").unwrap();
     assert_eq!(mode(&conf, &a.options), Mode::External);
     let t = text(&route(&a, &get("/")).await);
-    assert!(t.contains("Extern eingerichtet"));
+    assert!(t.contains("Set up externally"));
     for p in ["/amazon", "/aws", "/login", "/skill", "/finish", "/remove"] {
         let t = text(&route(&a, &get(p)).await);
-        assert!(t.contains("Extern eingerichtet"), "{p}");
+        assert!(t.contains("Set up externally"), "{p}");
     }
     for p in ["/amazon", "/aws", "/login", "/skill", "/finish", "/remove"] {
         let r = route(
@@ -723,7 +723,7 @@ async fn remove_needs_confirmation_and_cleans_up_only_on_success() {
     // wrong confirmation
     let mut f = vec![("confirm", "other")];
     f.extend(key);
-    assert!(text(&route(&a, &post("/remove", &f)).await).contains("stimmt nicht"));
+    assert!(text(&route(&a, &post("/remove", &f)).await).contains("does not match"));
     assert!(a.job.lock().unwrap().is_none());
     let mut f = vec![("confirm", "home")];
     f.extend(key);
@@ -772,7 +772,7 @@ async fn status_runs_all_checks() {
     std::fs::remove_file(conf.join("config.toml")).unwrap();
     // no key: asks for it
     let t = text(&route(&a, &post("/status", &[])).await);
-    assert!(t.contains("AWS-Zugangsdaten"));
+    assert!(t.contains("AWS credentials"));
     let f = [("aws_key_id", AWS_ID), ("aws_secret", AWS_SECRET)];
     assert_eq!(route(&a, &post("/status", &f)).await.status, 303);
     let lines = finish_job(&a).await.join("\n");
@@ -785,7 +785,7 @@ async fn status_runs_all_checks() {
 async fn finish_writes_a_valid_config() {
     let (a, conf) = app("ui-finish");
     // missing prerequisites
-    assert!(text(&route(&a, &post("/finish", &[])).await).contains("Schritt 2"));
+    assert!(text(&route(&a, &post("/finish", &[])).await).contains("step 2"));
     write_state(&conf, true);
     std::fs::write(conf.join("cert.pem"), "c").unwrap();
     std::fs::write(conf.join("key.pem"), "k").unwrap();
@@ -817,7 +817,7 @@ async fn finish_writes_a_valid_config() {
     let mut r = get("/finish");
     r.query = "done=1".into();
     let t = text(&route(&a, &r).await);
-    assert!(t.contains("geschrieben") && !t.contains("secret/garden"));
+    assert!(t.contains("has been written") && !t.contains("secret/garden"));
 }
 
 #[test]
@@ -894,7 +894,7 @@ async fn running_job_page_refreshes() {
     assert!(t.contains("http-equiv=\"refresh\""));
     j.lock().unwrap().state = JobState::Succeeded;
     let t = text(&route(&a, &get("/job")).await);
-    assert!(!t.contains("http-equiv=\"refresh\"") && t.contains("Weiter"));
+    assert!(!t.contains("http-equiv=\"refresh\"") && t.contains("Continue"));
 }
 
 #[tokio::test]
@@ -981,7 +981,7 @@ async fn options_based_setups_are_external() {
     let both = json!({"thing": "home", "iot_endpoint": "x-ats.iot.eu-west-1.amazonaws.com"});
     std::fs::write(&a.options, both.to_string()).unwrap();
     assert_eq!(a.mode(), Mode::External);
-    assert!(text(&route(&a, &get("/aws")).await).contains("Extern eingerichtet"));
+    assert!(text(&route(&a, &get("/aws")).await).contains("Set up externally"));
     // a wizard setup (setup.json) wins
     write_state(&conf, false);
     assert_eq!(a.mode(), Mode::Wizard);

@@ -244,13 +244,13 @@ impl App {
             return Ok(s.aws.clone());
         }
         if !(16..=128).contains(&id.len()) || !id.bytes().all(|b| b.is_ascii_alphanumeric()) {
-            return Err("Die AWS Access Key ID sieht ungültig aus.".into());
+            return Err("The AWS Access Key ID looks invalid.".into());
         }
         if !valid_secret(secret) {
-            return Err("Der AWS Secret Access Key fehlt oder ist ungültig.".into());
+            return Err("The AWS Secret Access Key is missing or invalid.".into());
         }
         if token.len() > 4096 || token.chars().any(|c| c.is_control() || c.is_whitespace()) {
-            return Err("Der Session Token ist ungültig.".into());
+            return Err("The session token is invalid.".into());
         }
         let key = AwsKey {
             id: id.into(),
@@ -276,9 +276,9 @@ impl App {
             return self.page(
                 req,
                 title,
-                error_box("Es läuft bereits ein Vorgang. Bitte warte, bis er fertig ist.")
+                error_box("A job is already running. Please wait until it has finished.")
                     + &format!(
-                        "<p><a href=\"{}/job\">Zum laufenden Vorgang</a></p>",
+                        "<p><a href=\"{}/job\">Go to the running job</a></p>",
                         esc(&req.base())
                     ),
             );
@@ -375,7 +375,7 @@ pub async fn route(app: &App, req: &Request) -> Response {
     if app.mode() == Mode::External && WIZARD_PATHS.contains(&path) {
         return app.page(
             req,
-            "Nicht verfügbar",
+            "Not available",
             pages::dashboard(&req.base(), Mode::External, &[], false),
         );
     }
@@ -412,34 +412,34 @@ impl App {
         let st = StateInfo::load(&self.conf);
         let steps = [
             Step {
-                label: "1. Amazon-Entwicklerkonto und Login with Amazon",
+                label: "1. Amazon developer account and Login with Amazon",
                 path: "/amazon",
                 done: p.lwa_client_id.is_some(),
             },
             Step {
-                label: "2. AWS einrichten",
+                label: "2. Set up AWS",
                 path: "/aws",
                 done: st.as_ref().is_some_and(|s| s.lambda_alias_arn.is_some()),
             },
             Step {
-                label: "3. Bei Amazon anmelden",
+                label: "3. Sign in to Amazon",
                 path: "/login",
                 done: p.login_done,
             },
             Step {
-                label: "4. Alexa-Skill anlegen",
+                label: "4. Create the Alexa skill",
                 path: "/skill",
                 done: st.as_ref().is_some_and(|s| s.skill_id.is_some()),
             },
             Step {
-                label: "5. Fertig: Bridge konfigurieren",
+                label: "5. Done: configure the bridge",
                 path: "/finish",
                 done: config_path(&self.conf).exists(),
             },
         ];
         self.page(
             req,
-            "Einrichtung",
+            "Setup",
             pages::dashboard(
                 &req.base(),
                 m,
@@ -471,7 +471,7 @@ impl App {
         if !valid_client_id(id) {
             return self.amazon_get(
                 req,
-                Some("Die Client ID fehlt oder enthält ungültige Zeichen."),
+                Some("The client ID is missing or contains invalid characters."),
             );
         }
         {
@@ -479,17 +479,17 @@ impl App {
             if secret.is_empty() {
                 if s.lwa_secret.is_none() {
                     drop(s);
-                    return self.amazon_get(req, Some("Bitte das Client Secret eintragen."));
+                    return self.amazon_get(req, Some("Please enter the client secret."));
                 }
             } else if !valid_secret(secret) {
                 drop(s);
-                return self.amazon_get(req, Some("Das Client Secret ist ungültig."));
+                return self.amazon_get(req, Some("The client secret is invalid."));
             } else {
                 s.lwa_secret = Some(secret.into());
             }
         }
         if let Err(e) = Progress::update(&self.conf, |p| p.lwa_client_id = Some(id.into())) {
-            return self.amazon_get(req, Some(&format!("Speichern fehlgeschlagen: {e}")));
+            return self.amazon_get(req, Some(&format!("Saving failed: {e}")));
         }
         Response::redirect(&format!("{}/aws", req.base()))
     }
@@ -520,7 +520,7 @@ impl App {
                 .unwrap_or_default();
         self.page(
             req,
-            "AWS einrichten",
+            "Set up AWS",
             pages::aws(
                 &req.base(),
                 &AwsForm {
@@ -542,33 +542,31 @@ impl App {
         let auto = f.get("auto_approve").is_some_and(|v| v == "on");
         let fail = |m: &str| self.aws_page(req, region, name, auto, Some(m));
         if !REGIONS.contains(&region) {
-            return fail("Ungültige Region.");
+            return fail("Invalid region.");
         }
         if !valid_name(name) {
             return fail(
-                "Der Name darf nur aus Kleinbuchstaben, Ziffern und Bindestrichen bestehen (höchstens 48 Zeichen).",
+                "The name may only contain lowercase letters, digits and hyphens (at most 48 characters).",
             );
         }
         let key = match self.take_aws(&f) {
             Err(m) => return fail(&m),
-            Ok(None) => return fail("Bitte die AWS-Zugangsdaten eintragen."),
+            Ok(None) => return fail("Please enter the AWS credentials."),
             Ok(Some(k)) => k,
         };
         let p = Progress::load(&self.conf);
         let Some(client_id) = p.lwa_client_id.clone() else {
-            return fail("Zuerst Schritt 1 (Amazon-Entwicklerkonto) ausfüllen.");
+            return fail("Complete step 1 (Amazon developer account) first.");
         };
         let Some(zip) = self.lambda_zip.as_ref().filter(|z| z.exists()) else {
-            return fail(
-                "Die Lambda-Datei des Add-ons fehlt (lambda.zip). Das Add-on neu installieren.",
-            );
+            return fail("The add-on's Lambda file (lambda.zip) is missing. Reinstall the add-on.");
         };
         if let Err(e) = Progress::update(&self.conf, |p| {
             p.region = Some(region.into());
             p.name = Some(name.into());
             p.auto_approve = Some(auto);
         }) {
-            return fail(&format!("Speichern fehlgeschlagen: {e}"));
+            return fail(&format!("Saving failed: {e}"));
         }
         let conf = &self.conf;
         let state = path_str(&state_path(conf));
@@ -588,17 +586,17 @@ impl App {
         }
         let stages = vec![
             Stage::new(
-                "Schlüssel und Zertifikatsanfrage",
+                "Key and certificate request",
                 vec![
                     "keygen".into(),
                     format!("--dir={}", path_str(conf)),
                     format!("--cn={name}"),
                 ],
             ),
-            with_env(Stage::new("AWS einrichten", apply), &aws_env(&key)),
+            with_env(Stage::new("Set up AWS", apply), &aws_env(&key)),
         ];
         let scrub = scrub_list(Some(&key), None);
-        self.start(req, "AWS einrichten", "/login", stages, scrub)
+        self.start(req, "Set up AWS", "/login", stages, scrub)
     }
 
     fn login_get(&self, req: &Request, error: Option<&str>) -> Response {
@@ -608,9 +606,7 @@ impl App {
         };
         let mut body = String::new();
         if StateInfo::load(&self.conf).is_none() {
-            body.push_str(&pages::note_box(
-                "Zuerst Schritt 2 (AWS einrichten) abschließen.",
-            ));
+            body.push_str(&pages::note_box("Complete step 2 (set up AWS) first."));
         }
         body.push_str(&pages::login(
             &req.base(),
@@ -619,20 +615,20 @@ impl App {
             key_held,
             error,
         ));
-        self.page(req, "Bei Amazon anmelden", body)
+        self.page(req, "Sign in to Amazon", body)
     }
 
     fn login_url_post(&self, req: &Request) -> Response {
         let p = Progress::load(&self.conf);
         let Some(id) = p.lwa_client_id else {
-            return self.login_get(req, Some("Zuerst Schritt 1 ausfüllen."));
+            return self.login_get(req, Some("Complete step 1 first."));
         };
         match crate::skill::login_url(&state_path(&self.conf), &id, REDIRECT_URI) {
             Ok(u) => {
                 self.secrets.lock().unwrap().login_url = Some(u);
                 Response::redirect(&format!("{}/login", req.base()))
             }
-            Err(e) => self.login_get(req, Some(&format!("Link konnte nicht erzeugt werden: {e}"))),
+            Err(e) => self.login_get(req, Some(&format!("Could not create the link: {e}"))),
         }
     }
 
@@ -645,30 +641,30 @@ impl App {
             || redir.chars().any(|c| c.is_control() || c.is_whitespace())
         {
             return fail(
-                "Das ist nicht die Adresse nach der Anmeldung (sie beginnt mit https://localhost/ahb-setup).",
+                "That is not the address after sign-in (it starts with https://localhost/ahb-setup).",
             );
         }
         let secret = field(&f, "client_secret");
         if !secret.is_empty() {
             if !valid_secret(secret) {
-                return fail("Das Client Secret ist ungültig.");
+                return fail("The client secret is invalid.");
             }
             self.secrets.lock().unwrap().lwa_secret = Some(secret.into());
         }
         let key = match self.take_aws(&f) {
             Err(m) => return fail(&m),
-            Ok(None) => return fail("Bitte die AWS-Zugangsdaten eintragen."),
+            Ok(None) => return fail("Please enter the AWS credentials."),
             Ok(Some(k)) => k,
         };
         let Some(lwa) = self.secrets.lock().unwrap().lwa_secret.clone() else {
-            return fail("Bitte das Client Secret eintragen.");
+            return fail("Please enter the client secret.");
         };
         let p = Progress::load(&self.conf);
         let Some(client_id) = p.lwa_client_id else {
-            return fail("Zuerst Schritt 1 ausfüllen.");
+            return fail("Complete step 1 first.");
         };
         if StateInfo::load(&self.conf).is_none() {
-            return fail("Zuerst Schritt 2 (AWS einrichten) abschließen.");
+            return fail("Complete step 2 (set up AWS) first.");
         }
         let mut env = aws_env(&key);
         env.push(("AHB_LWA_CLIENT_SECRET".into(), lwa.clone()));
@@ -676,7 +672,7 @@ impl App {
         env.push(("AHB_LWA_REDIRECT_URL".into(), redir.to_string()));
         let mut st = with_env(
             Stage::new(
-                "Bei Amazon anmelden",
+                "Sign in to Amazon",
                 vec![
                     "skill".into(),
                     "login".into(),
@@ -691,7 +687,7 @@ impl App {
         self.secrets.lock().unwrap().login_url = None;
         self.start(
             req,
-            "Bei Amazon anmelden",
+            "Sign in to Amazon",
             "/skill",
             vec![st],
             scrub_list_with(Some(&key), Some(&lwa), &[redir]),
@@ -723,7 +719,7 @@ impl App {
         let p = Progress::load(&self.conf);
         if !p.login_done {
             body.push_str(&pages::note_box(
-                "Zuerst Schritt 3 (bei Amazon anmelden) abschließen.",
+                "Complete step 3 (sign in to Amazon) first.",
             ));
         }
         body.push_str(&pages::skill(
@@ -737,7 +733,7 @@ impl App {
                 error,
             },
         ));
-        self.page(req, "Alexa-Skill", body)
+        self.page(req, "Alexa skill", body)
     }
 
     fn skill_post(&self, req: &Request) -> Response {
@@ -748,28 +744,28 @@ impl App {
         let privacy = field(&f, "privacy_url");
         let fail = |m: &str| self.skill_page(req, name, locale, countries, privacy, Some(m));
         if !plain(name, 50) {
-            return fail("Der Skill-Name fehlt oder ist zu lang.");
+            return fail("The skill name is missing or too long.");
         }
         if !LOCALES.contains(&locale) {
-            return fail("Ungültige Sprache.");
+            return fail("Invalid language.");
         }
         let Some(country_list) = parse_countries(countries) else {
-            return fail("Länder bitte als zweibuchstabige Kürzel angeben, z. B. DE, AT.");
+            return fail("Enter countries as two-letter codes, e.g. DE, AT.");
         };
         if !privacy.is_empty() && !valid_url(privacy) {
-            return fail("Die Datenschutz-URL muss mit https:// beginnen.");
+            return fail("The privacy URL must start with https://.");
         }
         let Some(testers) = parse_testers(f.get("beta_testers").map_or("", |s| s.as_str())) else {
-            return fail("Ungültige E-Mail-Adresse bei den Beta-Testern (höchstens 20).");
+            return fail("Invalid e-mail address among the beta testers (at most 20).");
         };
         let key = match self.take_aws(&f) {
             Err(m) => return fail(&m),
-            Ok(None) => return fail("Bitte die AWS-Zugangsdaten eintragen."),
+            Ok(None) => return fail("Please enter the AWS credentials."),
             Ok(Some(k)) => k,
         };
         let p = Progress::load(&self.conf);
         if !p.login_done || StateInfo::load(&self.conf).is_none() {
-            return fail("Zuerst die Schritte 2 und 3 abschließen.");
+            return fail("Complete steps 2 and 3 first.");
         }
         let _ = Progress::update(&self.conf, |p| {
             p.skill_name = Some(name.into());
@@ -793,10 +789,10 @@ impl App {
             // e-mail addresses stay out of argv
             env.push(("AHB_BETA_TESTERS".into(), testers.join(",")));
         }
-        let st = with_env(Stage::new("Skill anlegen", args), &env);
+        let st = with_env(Stage::new("Create skill", args), &env);
         self.start(
             req,
-            "Alexa-Skill",
+            "Alexa skill",
             "/finish",
             vec![st],
             scrub_list(Some(&key), None),
@@ -812,9 +808,7 @@ impl App {
             .unwrap_or("");
         let mut body = String::new();
         if st.is_none() {
-            body.push_str(&pages::note_box(
-                "Zuerst Schritt 2 (AWS einrichten) abschließen.",
-            ));
+            body.push_str(&pages::note_box("Complete step 2 (set up AWS) first."));
         }
         body.push_str(&pages::finish(
             &req.base(),
@@ -827,26 +821,20 @@ impl App {
                 error,
             },
         ));
-        self.page(req, "Fertig", body)
+        self.page(req, "Done", body)
     }
 
     fn finish_post(&self, req: &Request) -> Response {
         let Some(st) = StateInfo::load(&self.conf) else {
-            return self.finish_get(req, Some("Zuerst Schritt 2 (AWS einrichten) abschließen."));
+            return self.finish_get(req, Some("Complete step 2 (set up AWS) first."));
         };
         let Some(ep) = st.iot_endpoint.clone() else {
-            return self.finish_get(
-                req,
-                Some("Im Setup fehlt der IoT-Endpunkt; Schritt 2 wiederholen."),
-            );
+            return self.finish_get(req, Some("The setup has no IoT endpoint; repeat step 2."));
         };
         let cert = self.conf.join("cert.pem");
         let key = self.conf.join("key.pem");
         if !cert.exists() || !key.exists() {
-            return self.finish_get(
-                req,
-                Some("cert.pem oder key.pem fehlt; Schritt 2 wiederholen."),
-            );
+            return self.finish_get(req, Some("cert.pem or key.pem is missing; repeat step 2."));
         }
         let options: Option<serde_json::Value> = std::fs::read_to_string(&self.options)
             .ok()
@@ -860,18 +848,18 @@ impl App {
             options: options.as_ref(),
         }) {
             Ok(t) => t,
-            Err(e) => return self.finish_get(req, Some(&format!("Konfiguration fehlerhaft: {e}"))),
+            Err(e) => return self.finish_get(req, Some(&format!("Invalid configuration: {e}"))),
         };
         if let Err(e) = crate::config::Config::parse(&text) {
             return self.finish_get(
                 req,
-                Some(&format!("Die erzeugte Konfiguration ist ungültig: {e:#}")),
+                Some(&format!("The generated configuration is invalid: {e:#}")),
             );
         }
         if let Err(e) =
             crate::fsutil::write_atomic(&config_path(&self.conf), text.as_bytes(), 0o600)
         {
-            return self.finish_get(req, Some(&format!("Schreiben fehlgeschlagen: {e:#}")));
+            return self.finish_get(req, Some(&format!("Writing failed: {e:#}")));
         }
         Response::redirect(&format!("{}/finish?done=1", req.base()))
     }
@@ -892,7 +880,7 @@ impl App {
             stop_on_fail: false,
             env: ha_env(),
             ..Stage::new(
-                "Bridge-Konfiguration prüfen (doctor)",
+                "Check bridge configuration (doctor)",
                 vec![
                     "doctor".into(),
                     format!("--config={}", path_str(&config_path(&self.conf))),
@@ -918,7 +906,7 @@ impl App {
                 return self.page(
                     req,
                     "Status",
-                    error_box("Bitte die AWS-Zugangsdaten eintragen.")
+                    error_box("Please enter the AWS credentials.")
                         + &pages::status(&req.base(), m, false, !has_cfg),
                 );
             }
@@ -931,7 +919,7 @@ impl App {
                 stop_on_fail: false,
                 ..with_env(
                     Stage::new(
-                        "AWS-Ressourcen",
+                        "AWS resources",
                         vec!["aws-setup".into(), "status".into(), state.clone()],
                     ),
                     &env,
@@ -940,7 +928,7 @@ impl App {
             Stage {
                 stop_on_fail: false,
                 ..with_env(
-                    Stage::new("Alexa-Skill", vec!["skill".into(), "status".into(), state]),
+                    Stage::new("Alexa skill", vec!["skill".into(), "status".into(), state]),
                     &env,
                 )
             },
@@ -962,13 +950,15 @@ impl App {
         let Some(st) = st else {
             return self.page(
                 req,
-                "Alles entfernen",
-                pages::note_box("Es gibt nichts zu entfernen: keine <code>setup.json</code> im Konfigurationsordner."),
+                "Remove everything",
+                pages::note_box(
+                    "Nothing to remove: there is no <code>setup.json</code> in the config folder.",
+                ),
             );
         };
         self.page(
             req,
-            "Alles entfernen",
+            "Remove everything",
             pages::remove(&req.base(), &st.name, self.key_held(), error),
         )
     }
@@ -979,11 +969,11 @@ impl App {
         };
         let f = req.form();
         if field(&f, "confirm") != st.name {
-            return self.remove_get(req, Some("Der eingetippte Name stimmt nicht."));
+            return self.remove_get(req, Some("The name you typed does not match."));
         }
         let key = match self.take_aws(&f) {
             Err(m) => return self.remove_get(req, Some(&m)),
-            Ok(None) => return self.remove_get(req, Some("Bitte die AWS-Zugangsdaten eintragen.")),
+            Ok(None) => return self.remove_get(req, Some("Please enter the AWS credentials.")),
             Ok(Some(k)) => k,
         };
         let state = format!("--state={}", path_str(&state_path(&self.conf)));
@@ -992,7 +982,7 @@ impl App {
         if st.skill_id.is_some() {
             stages.push(with_env(
                 Stage::new(
-                    "Skill löschen",
+                    "Delete skill",
                     vec![
                         "skill".into(),
                         "delete".into(),
@@ -1005,7 +995,7 @@ impl App {
         }
         let mut destroy = with_env(
             Stage::new(
-                "AWS-Ressourcen löschen",
+                "Delete AWS resources",
                 vec!["aws-setup".into(), "destroy".into(), state],
             ),
             &env,
@@ -1029,7 +1019,7 @@ impl App {
         stages.push(destroy);
         let r = self.start(
             req,
-            "Alles entfernen",
+            "Remove everything",
             "/",
             stages,
             scrub_list(Some(&key), None),
