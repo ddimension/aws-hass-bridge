@@ -58,7 +58,8 @@ them fast and makes the Alexa app show changes immediately.
   - an HA camera entity through Home Assistant's own go2rtc, built in or external.
 - The video joins the Alexa device of the camera's HA device, so camera and motion sensor are one Alexa device.
 - Sound in the Alexa app: camera option `audio_codec: opus` makes the media server send Opus, which the app plays.
-  Two-way audio (`two_way_audio`) works when the stream has a backchannel.
+- Two-way audio: with `two_way_audio` the microphone button in the Alexa app talks to the camera's speaker while
+  the camera sound keeps playing (tested with go2rtc and a backchannel source). Setup: docs/bridge.md.
 
 ### Several Amazon accounts
 - Household members or testers who link the skill appear as a repair issue **"New Alexa account"**. Assign each

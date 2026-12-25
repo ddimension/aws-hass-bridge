@@ -51,6 +51,8 @@ Amazon's camera template: `CAMERA` only, `RTCSessionController`*, `SmartVision.S
 - Cameras are linked to HA via `ha_entity` (done 2026-12-10); attached devices keep `CAMERA` first.
 
 ## v1.2 Intercom audio (two-way)
+- **Camera talkback done (2026-12-25):** `two_way_audio` with a go2rtc stream that has a backchannel source
+  (docs/bridge.md "Sound and two-way audio"). Open: a door intercom (SIP) as such a source.
 - Same RTC session path with `isFullDuplexAudioSupported = true` (e.g. door intercom answered from an
   Echo Dot). Needs a WebRTC endpoint that both sends and receives audio; a plain WHEP read endpoint is
   receive-only for the viewer. Requires a bridge to the intercom's SIP/audio (to be designed).

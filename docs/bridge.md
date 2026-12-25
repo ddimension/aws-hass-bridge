@@ -208,6 +208,44 @@ must offer H.264 and an audio codec from Alexa's offer. The Lambda `RESPONSE_TIM
 the same as the WHEP timeout; raise it (for example to 6000) if the server is slow. Logging: SDPs appear
 only at DEBUG (offer and answer), at INFO only their length.
 
+### Sound and two-way audio (talkback) with go2rtc
+The Alexa app receives the media through an Amazon media server that plays only **Opus** (PCMU arrived as 0 audio
+packets at the phone). go2rtc gives every consumer the **first** audio track of the stream it can use and transcodes
+to the offered codec if needed, so the Opus track must come first:
+
+```yaml
+# go2rtc.yaml
+streams:
+  garden:
+    - ffmpeg:rtsp://camera.example.net/main#video=copy#audio=opus#audio=copy   # Opus first, original AAC kept
+    - rtsp://127.0.0.1:8561/garden_backchannel                                   # optional: source with a backchannel
+```
+
+```toml
+[[cameras]]
+id = "gardencam"
+name = "Gardencam"
+whep = "https://webrtc.example.net/<secret>/api/webrtc?src=garden"
+whep_auth = "user:password"
+audio_codec = "opus"
+two_way_audio = true     # only for a camera with a speaker and a backchannel source
+```
+
+- **Without `two_way_audio`** the offer goes out `recvonly`; with `audio_codec = "opus"` Opus is its only audio
+  codec, so the server cannot pick another one. Use this for every camera without a speaker.
+- **With `two_way_audio`** the discovery reports `isFullDuplexAudioSupported = true`, the microphone button in the
+  Alexa app becomes active, and the offer stays `sendrecv`, with the `audio_codec` codec first (other codecs follow). go2rtc then sends the
+  camera audio on the same audio track and passes the Opus audio it receives from Alexa to the stream's backchannel
+  source. Talkback needs that source: go2rtc's `ffmpeg:` source has none. Sources with a backchannel are for example RTSP
+  with ONVIF backchannel, or a proxy that speaks the camera's own talk protocol and offers it as such an RTSP backchannel.
+  The backchannel must accept Opus or be converted on the way to the camera.
+- Tested with go2rtc 1.11 and the Alexa app on Android: camera sound in the app and the microphone at the camera's
+  speaker at the same time. In go2rtc's `/api/streams` the WHEP consumer shows Opus sent and received.
+- Alexa remembers the capability per endpoint: after changing `two_way_audio`, restart the bridge (it re-sends the
+  discovery) and restart the Alexa app if the microphone button stays grey.
+- Other consumers of the same stream (for example a recorder that wants AAC) can still ask go2rtc for the original
+  track explicitly, e.g. `rtsp://go2rtc:8554/garden?video&audio=aac`.
+
 ## Helper subcommands
 
 `ha-setup` and `doctor` print one line per item, `OK|CREATE|WARN|FAIL <text>`, and exit with 1 if
